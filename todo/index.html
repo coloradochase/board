@@ -1037,6 +1037,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
   function setStatus(msg, isErr) { var s = $("status"); s.textContent = msg || ""; s.className = "status" + (isErr ? " err" : ""); }
   function pad(n) { return n < 10 ? "0" + n : String(n); }
   function find(id) { for (var i = 0; i < tasks.length; i++) if (tasks[i].id === id) return tasks[i]; return null; }
+  function topOrder() { var open = sorted().open; return open.length ? Math.min.apply(null, open.map(function (x) { return x.order || 0; })) - 1000 : 1000; }
   function sorted() {
     var open = tasks.filter(function (t) { return !t.done; }).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
     var done = tasks.filter(function (t) { return t.done; }).sort(function (a, b) { return (b.doneAt || 0) - (a.doneAt || 0); });
@@ -1348,8 +1349,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     var input = $("new-task"), v = input.value.trim();
     if (!v || !canEdit) return;
     var open = sorted().open;
-    var last = open.reduce(function (m, x) { return Math.max(m, x.order || 0); }, 0);
-    var t = { title: v, done: false, order: open.length ? last + 1000 : 1000, notes: "", createdAt: Date.now() };   // new tasks go on the bottom
+    var t = { title: v, done: false, order: topOrder(), notes: "", createdAt: Date.now() };   // new tasks go on the top
     var ref = col.doc();
     remember({ label: "add “" + v.slice(0, 40) + "”", undo: { type: "delete", id: ref.id }, redo: { type: "create", id: ref.id, data: t } });
     runOp({ type: "create", id: ref.id, data: t });
@@ -1488,15 +1488,27 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     var items = Array.prototype.slice.call(li.parentElement.children);
     var rects = items.map(function (el) { return el.getBoundingClientRect(); });
     var startIdx = items.indexOf(li);
-    dragging = { id: li.dataset.id, li: li, items: items, rects: rects, startIdx: startIdx, target: startIdx, startY: e.clientY, h: rects[startIdx].height };
+    dragging = { id: li.dataset.id, li: li, items: items, rects: rects, startIdx: startIdx, target: startIdx, startY: e.clientY, y: e.clientY, sy: window.scrollY, h: rects[startIdx].height };
     li.classList.add("dragging");
     items.forEach(function (el) { if (el !== li) el.classList.add("drag-anim"); });
     document.body.classList.add("is-dragging");
     handle.setPointerCapture(e.pointerId);
+    dragScrollTick();
+  }
+  function dragScrollTick() {   // near the top or bottom of the screen, scroll the page while dragging
+    if (!dragging) return;
+    var d = dragging, edge = Math.min(90, innerHeight * 0.15), v = 0;
+    if (d.y < edge) v = -Math.ceil(18 * (1 - Math.max(0, d.y) / edge));
+    else if (d.y > innerHeight - edge) v = Math.ceil(18 * (1 - Math.max(0, innerHeight - d.y) / edge));
+    if (v) { var before = window.scrollY; window.scrollBy(0, v); if (window.scrollY !== before) placeDrag(); }
+    requestAnimationFrame(dragScrollTick);
   }
   function onDragMove(e) {
     if (!dragging) return;
-    var d = dragging, dy = e.clientY - d.startY;
+    dragging.y = e.clientY; placeDrag();
+  }
+  function placeDrag() {
+    var d = dragging, dy = d.y - d.startY + (window.scrollY - d.sy);
     d.li.style.transform = "translateY(" + dy + "px)";
     var center = d.rects[d.startIdx].top + d.h / 2 + dy, target = 0;
     for (var i = 0; i < d.rects.length; i++) if (center > d.rects[i].top + d.rects[i].height / 2) target = i;
@@ -1873,7 +1885,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
   function sendToMain(sg, td, i) {
     var title = mainTitle(sg, td); if (onMainList(title)) return;
     var open = sorted().open, last = open.reduce(function (mx, x) { return Math.max(mx, x.order || 0); }, 0);
-    var t = { title: title, done: false, order: open.length ? last + 1000 : 1000, notes: ("From song: " + (sg.title || "Untitled") + (td.m != null ? " at " + mmss(td.m) : "")).slice(0, 5000), createdAt: Date.now() };
+    var t = { title: title, done: false, order: topOrder(), notes: ("From song: " + (sg.title || "Untitled") + (td.m != null ? " at " + mmss(td.m) : "")).slice(0, 5000), createdAt: Date.now() };
     var ref = col.doc();
     remember({ label: "add “" + t.title.slice(0, 40) + "”", undo: { type: "delete", id: ref.id }, redo: { type: "create", id: ref.id, data: t } });
     runOp({ type: "create", id: ref.id, data: t });
@@ -3041,7 +3053,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     if (td && !td.disabled) {
       var a = (m.actionItems || [])[+td.dataset.i]; if (!a) return;
       var open = sorted().open, last = open.reduce(function (mx, x) { return Math.max(mx, x.order || 0); }, 0);
-      var t = { title: String(a.task).slice(0, 300), done: false, order: open.length ? last + 1000 : 1000, notes: ("From meeting: " + (m.title || "Untitled") + " (" + m.date + ")").slice(0, 5000), createdAt: Date.now() };
+      var t = { title: String(a.task).slice(0, 300), done: false, order: topOrder(), notes: ("From meeting: " + (m.title || "Untitled") + " (" + m.date + ")").slice(0, 5000), createdAt: Date.now() };
       var who = PEOPLE.filter(function (p) { return a.owner && p.toLowerCase() === String(a.owner).split(" ")[0].toLowerCase(); })[0];
       if (who) t.assignee = who;
       var ref = col.doc();
