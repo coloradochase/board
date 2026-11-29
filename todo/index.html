@@ -325,6 +325,9 @@ body.readonly .handle, body.readonly .check { cursor: default; }
 body.readonly .handle { visibility: hidden; }
 body.readonly .tools { visibility: hidden; }
 
+.item.picked { background: color-mix(in srgb, var(--accent) 13%, var(--sheet)); }
+.item.picked .handle { color: var(--accent); }
+.item.picked::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }
 .item.dragging { box-shadow: 0 10px 30px rgba(0,0,0,.18); z-index: 5; border-radius: 8px; }
 .item.drag-anim { transition: transform .15s ease; }
 body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select: none; }
@@ -863,7 +866,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
   </form>
 
   <section class="sheet" aria-label="Open tasks">
-    <div class="section-label"><span id="open-label">To-Do · Up next</span><span id="drag-hint" hidden>Drag ⋮⋮ to reorder</span></div>
+    <div class="section-label"><span id="open-label">To-Do · Up next</span><span id="drag-hint" hidden>Drag ⋮⋮ to reorder · Shift-click ⋮⋮ to pick several</span></div>
     <ol id="open-list"></ol>
     <div class="none-left" id="none-left" hidden>Everything is assigned. Each person's list is below.</div>
     <div class="empty" id="empty" hidden>
@@ -1055,7 +1058,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
   // ---------- render ----------
   function itemEl(t, idx, isDone) {
     var li = document.createElement("li");
-    li.className = "item" + (t.done ? " done" : "") + (!t.done && t.priority === "urgent" ? " urgent" : "") + (t.notes ? " has-note" : "") + (notingId === t.id ? " noting" : "");
+    li.className = "item" + (t.done ? " done" : "") + (!t.done && t.priority === "urgent" ? " urgent" : "") + (t.notes ? " has-note" : "") + (notingId === t.id ? " noting" : "") + (!t.done && picked.indexOf(t.id) >= 0 ? " picked" : "");
     li.dataset.id = t.id;
     var ro = canEdit ? "" : " readonly";
     var row = document.createElement("div");
@@ -1243,6 +1246,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     });
   }
   function runOp(op) {
+    if (op.type === "many") { op.ops.forEach(runOp); return; }
     if (op.type === "update") {
       var t = find(op.id);
       if (op.patch.done === true && t && !t.done) { animateOut(op.id, "complete", function () { applyUpdate(op.id, op.patch); }); return; }
@@ -1470,6 +1474,29 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     if (!after) return (before.order || 0) + 1000;
     return ((before.order || 0) + (after.order || 0)) / 2;
   }
+  function moveMany(ids, k, moved) {   // drop a run of tasks so it sits at position k among the rest
+    setPicked([], null); var n = ids.length;
+    if (!moved) { render(); return; }
+    var rest = groupList(ids[0]).filter(function (t) { return ids.indexOf(t.id) < 0; });
+    var lo = rest[k - 1] ? rest[k - 1].order || 0 : null, hi = rest[k] ? rest[k].order || 0 : null;
+    var ops = [], back = [];
+    if (lo !== null && hi !== null && hi <= lo) {   // tied orders: renumber the whole list instead
+      var seq = rest.slice(0, k).map(function (t) { return t.id; }).concat(ids, rest.slice(k).map(function (t) { return t.id; }));
+      seq.forEach(function (id, i) {
+        var t = find(id), o = (i + 1) * 1000; if (!t || t.order === o) return;
+        back.push({ type: "update", id: id, patch: { order: t.order != null ? t.order : DEL } });
+        ops.push({ type: "update", id: id, patch: { order: o } });
+      });
+      ids = [];
+    }
+    ids.forEach(function (id, i) {
+      var o = lo === null && hi === null ? (i + 1) * 1000 : lo === null ? hi - 1000 * (ids.length - i) : hi === null ? lo + 1000 * (i + 1) : lo + (hi - lo) * (i + 1) / (ids.length + 1);
+      var t = find(id); back.push({ type: "update", id: id, patch: { order: t && t.order != null ? t.order : DEL } });
+      ops.push({ type: "update", id: id, patch: { order: o } });
+    });
+    remember({ label: "move " + n + " tasks", undo: { type: "many", ops: back }, redo: { type: "many", ops: ops } });
+    runOp({ type: "many", ops: ops });
+  }
   function groupList(id) {   // the tasks shown in the same list as this one, in order
     var me = find(id), g = me ? groupOf(me) : "";
     return sorted().open.filter(function (t) { return groupOf(t) === g; });
@@ -1481,13 +1508,43 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     write(id, { order: orderFor(open, j, id) });
     var h = document.querySelector('.item[data-id="' + id + '"] .handle'); if (h) h.focus();
   }
+  // ---- shift-click handles to pick a run of tasks (computer only), then drag them together ----
+  var picked = [], pickAnchor = null;
+  function setPicked(ids, anchor) {
+    picked = ids; pickAnchor = anchor;
+    document.querySelectorAll(".item").forEach(function (el) { el.classList.toggle("picked", picked.indexOf(el.dataset.id) >= 0 && !el.classList.contains("done")); });
+  }
+  function shiftPick(li) {
+    var kids = Array.prototype.slice.call(li.parentElement.children), i = kids.indexOf(li);
+    var a = pickAnchor ? rowOf(pickAnchor) : null, j = a && a.parentElement === li.parentElement ? kids.indexOf(a) : -1;
+    if (j < 0 || !picked.length) { setPicked([li.dataset.id], li.dataset.id); return; }
+    var lo = Math.min(i, j), hi = Math.max(i, j);
+    setPicked(kids.slice(lo, hi + 1).map(function (el) { return el.dataset.id; }), pickAnchor);
+  }
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && picked.length) setPicked([], null); });
+  document.addEventListener("pointerdown", function (e) {   // a plain click anywhere else lets go of the picked tasks
+    if (!picked.length || e.shiftKey) return;
+    var h = e.target.closest && e.target.closest(".handle"), li = h && h.closest(".item");
+    if (!li || picked.indexOf(li.dataset.id) < 0) setPicked([], null);
+  }, true);
   function onDragStart(e) {
     var handle = e.target.closest(".handle"); if (!handle || !canEdit) return;
     e.preventDefault();
     var li = handle.closest(".item");
+    if (e.shiftKey && e.pointerType === "mouse") { shiftPick(li); return; }
     var items = Array.prototype.slice.call(li.parentElement.children);
     var rects = items.map(function (el) { return el.getBoundingClientRect(); });
     var startIdx = items.indexOf(li);
+    if (picked.length > 1 && picked.indexOf(li.dataset.id) >= 0) {
+      var idx = items.map(function (el, i) { return picked.indexOf(el.dataset.id) >= 0 ? i : -1; }).filter(function (i) { return i >= 0; });
+      var a = idx[0], b = idx[idx.length - 1];
+      dragging = { multi: true, ids: items.slice(a, b + 1).map(function (el) { return el.dataset.id; }), a: a, b: b, li: li, items: items, rects: rects, startIdx: a, target: a, startY: e.clientY, y: e.clientY, sy: window.scrollY, h: rects[b].bottom - rects[a].top };
+      items.forEach(function (el, i) { el.classList.add(i >= a && i <= b ? "dragging" : "drag-anim"); });
+      document.body.classList.add("is-dragging");
+      handle.setPointerCapture(e.pointerId);
+      dragScrollTick();
+      return;
+    }
     dragging = { id: li.dataset.id, li: li, items: items, rects: rects, startIdx: startIdx, target: startIdx, startY: e.clientY, y: e.clientY, sy: window.scrollY, h: rects[startIdx].height };
     li.classList.add("dragging");
     items.forEach(function (el) { if (el !== li) el.classList.add("drag-anim"); });
@@ -1509,6 +1566,16 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
   }
   function placeDrag() {
     var d = dragging, dy = d.y - d.startY + (window.scrollY - d.sy);
+    if (d.multi) {
+      var mid = d.rects[d.a].top + d.h / 2 + dy, k = 0, n = d.b - d.a + 1;
+      d.items.forEach(function (el, i) { if ((i < d.a || i > d.b) && d.rects[i].top + d.rects[i].height / 2 < mid) k++; });
+      d.target = k;
+      d.items.forEach(function (el, i) {
+        var shift = i >= d.a && i <= d.b ? dy : i < d.a ? (i >= k ? d.h : 0) : (i - n < k ? -d.h : 0);
+        el.style.transform = shift ? "translateY(" + shift + "px)" : "";
+      });
+      return;
+    }
     d.li.style.transform = "translateY(" + dy + "px)";
     var center = d.rects[d.startIdx].top + d.h / 2 + dy, target = 0;
     for (var i = 0; i < d.rects.length; i++) if (center > d.rects[i].top + d.rects[i].height / 2) target = i;
@@ -1526,6 +1593,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     var d = dragging; dragging = null;
     d.items.forEach(function (el) { el.style.transform = ""; el.classList.remove("drag-anim", "dragging"); });
     document.body.classList.remove("is-dragging");
+    if (d.multi) { moveMany(d.ids, d.target, d.target !== d.a); return; }
     if (d.target !== d.startIdx) write(d.id, { order: orderFor(groupList(d.id), d.target, d.id) });
     else render();
   }
