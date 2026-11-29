@@ -65,6 +65,8 @@
   .music .song.out { opacity: 0; }
   .music .stitle { font-size: 1.9vw; font-weight: 400; line-height: 1.2; }
   .music .smeta { font-size: 1.15vw; opacity: .7; margin-top: .4vw; }
+  .music .swave { display: block; width: 100%; height: 3.6vw; margin-top: .9vw; }
+  .music .swave rect { fill: rgba(255,255,255,.75); }
   .music .stodo { list-style: none; margin: 1vw 0 0; padding: 0; }
   .music .stodo li { font-size: 1.2vw; line-height: 1.35; margin-bottom: .45vw; padding-left: 1.5vw; position: relative; }
   .music .stodo li::before { content: ''; position: absolute; left: 0; top: .35vw; width: .75vw; height: .75vw;
@@ -425,7 +427,7 @@ function demoData() {
       { title: 'Mix revisions for Gone', summary: 'Sent v3 to Carson, waiting on his notes.', status: 'Waiting on them', people: ['Carson Becker'], lastDate: Date.now() - 2 * 86400000 }
     ] },
     songs: [
-      { title: 'Die Next to You (Remix)', stage: 'Finish for mix', length: 214.6, todos: ['Tighten the second drop', 'Print vocal stems', 'Send to Rhea for mix'], notes: 'Try the alt chorus synth from v3.' },
+      { title: 'Die Next to You (Remix)', stage: 'Finish for mix', length: 214.6, wave: [12,20,35,30,45,60,55,70,40,35,80,95,90,85,92,70,50,45,60,75,88,96,99,94,80,60,40,30,20,10], todos: ['Tighten the second drop', 'Print vocal stems', 'Send to Rhea for mix'], notes: 'Try the alt chorus synth from v3.' },
       { title: 'Gone', stage: 'Vox', length: 187, todos: ['Comp lead vocal'], notes: '' }
     ]
   };
@@ -440,6 +442,16 @@ function mmss(sec) {
   sec = Math.round(sec || 0);
   return Math.floor(sec / 60) + ':' + pad(sec % 60);
 }
+// The song's waveform (the same one as on the Music tab), as mirrored bars.
+function waveSvg(peaks) {
+  if (!Array.isArray(peaks) || !peaks.length) return '';
+  var n = Math.min(100, peaks.length), w = 100 / n, bars = '';
+  for (var i = 0; i < n; i++) {
+    var p = Math.max(3, Math.min(100, +peaks[Math.floor(i / n * peaks.length)] || 0));
+    bars += '<rect x="' + (i * w + w * 0.18).toFixed(2) + '" y="' + ((100 - p) / 2).toFixed(1) + '" width="' + (w * 0.64).toFixed(2) + '" height="' + p.toFixed(1) + '" rx="' + (w * 0.3).toFixed(2) + '"/>';
+  }
+  return '<svg class="swave" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' + bars + '</svg>';
+}
 function renderSong(advance) {
   var box = document.getElementById('music');
   var list = data && Array.isArray(data.songs) ? data.songs : null;
@@ -453,7 +465,8 @@ function renderSong(advance) {
   if (s.stage) meta.push(s.stage);
   var todos = s.todos || [], shown = todos.slice(0, 4);
   var html = '<div class="stitle">' + esc(s.title || 'Untitled') + '</div>' +
-    (meta.length ? '<div class="smeta">' + esc(meta.join(' \u00b7 ')) + '</div>' : '');
+    (meta.length ? '<div class="smeta">' + esc(meta.join(' \u00b7 ')) + '</div>' : '') +
+    waveSvg(s.wave);
   if (shown.length) {
     html += '<ul class="stodo">' + shown.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>';
     if (todos.length > shown.length) html += '<div class="smore">+ ' + (todos.length - shown.length) + ' more</div>';
