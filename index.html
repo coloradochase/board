@@ -443,11 +443,22 @@ function mmss(sec) {
   return Math.floor(sec / 60) + ':' + pad(sec % 60);
 }
 // The song's waveform (the same one as on the Music tab), as mirrored bars.
+// Exaggerated so sections stand out: the quietest parts are pushed toward the floor and the
+// loudest stay full height (WAVE_CONTRAST above 1 = more contrast).
+var WAVE_CONTRAST = 2.2;
 function waveSvg(peaks) {
   if (!Array.isArray(peaks) || !peaks.length) return '';
-  var n = Math.min(100, peaks.length), w = 100 / n, bars = '';
+  var n = Math.min(100, peaks.length), w = 100 / n, bars = '', vals = [];
+  for (var k = 0; k < n; k++) {   // loudest point in each bar's slice of the song
+    var a = Math.floor(k / n * peaks.length), b = Math.max(a + 1, Math.floor((k + 1) / n * peaks.length)), mx = 0;
+    for (var q = a; q < b; q++) mx = Math.max(mx, +peaks[q] || 0);
+    vals.push(mx);
+  }
+  var sorted = vals.slice().sort(function (x, y) { return x - y; });
+  var lo = sorted[0] * 0.6, hi = sorted[sorted.length - 1] || 1;   // keep quiet parts visible, just smaller
   for (var i = 0; i < n; i++) {
-    var p = Math.max(3, Math.min(100, +peaks[Math.floor(i / n * peaks.length)] || 0));
+    var f = hi > lo ? Math.max(0, Math.min(1, (vals[i] - lo) / (hi - lo))) : 1;
+    var p = Math.max(4, Math.pow(f, WAVE_CONTRAST) * 100);
     bars += '<rect x="' + (i * w + w * 0.18).toFixed(2) + '" y="' + ((100 - p) / 2).toFixed(1) + '" width="' + (w * 0.64).toFixed(2) + '" height="' + p.toFixed(1) + '" rx="' + (w * 0.3).toFixed(2) + '"/>';
   }
   return '<svg class="swave" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' + bars + '</svg>';
