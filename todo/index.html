@@ -1076,7 +1076,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     if (row.querySelector(".note")) row.querySelector(".note").value = t.notes || "";
     if (confirming === t.id) {
       row.querySelector(".note-cell").classList.remove("no-note");   // the confirm lives in the note area, which phones hide when empty
-      row.querySelector(".note-cell").innerHTML = '<div class="confirm"><span>Delete this task?</span><button class="yes" type="button">Delete</button><button class="no" type="button">Keep</button></div>';
+      row.querySelector(".note-cell").innerHTML = '<div class="confirm"><span>' + (picked.length > 1 && picked.indexOf(t.id) >= 0 ? "Delete " + picked.length + " tasks?" : "Delete this task?") + '</span><button class="yes" type="button">Delete</button><button class="no" type="button">Keep</button></div>';
     } else {
       row.querySelector(".tools").innerHTML = '<button class="icon-btn note-btn" type="button" aria-label="Add a note">' + NOTE + '</button>' +
         '<button class="icon-btn del" type="button" aria-label="Delete task">' + TRASH + '</button>';
@@ -1396,6 +1396,12 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     } else if (e.target.closest(".del")) { confirming = id; render(); }
     else if (e.target.closest(".yes")) {
       confirming = null;
+      if (picked.length > 1 && picked.indexOf(id) >= 0) {   // delete every picked task in one go
+        var gone = picked.map(find).filter(Boolean); setPicked([], null);
+        remember({ label: "delete " + gone.length + " tasks", undo: { type: "many", ops: gone.map(function (x) { return { type: "create", id: x.id, data: taskData(x) }; }) }, redo: { type: "many", ops: gone.map(function (x) { return { type: "delete", id: x.id }; }) } });
+        runOp({ type: "many", ops: gone.map(function (x) { return { type: "delete", id: x.id }; }) });
+        return;
+      }
       remember({ label: "delete “" + (t.title || "task").slice(0, 40) + "”", undo: { type: "create", id: id, data: taskData(t) }, redo: { type: "delete", id: id } });
       runOp({ type: "delete", id: id });
     }
@@ -1474,8 +1480,8 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     if (!after) return (before.order || 0) + 1000;
     return ((before.order || 0) + (after.order || 0)) / 2;
   }
-  function moveMany(ids, k, moved) {   // drop a run of tasks so it sits at position k among the rest
-    setPicked([], null); var n = ids.length;
+  function moveMany(ids, k, moved) {   // drop a run of tasks so it sits at position k among the rest (they stay picked)
+    var n = ids.length;
     if (!moved) { render(); return; }
     var rest = groupList(ids[0]).filter(function (t) { return ids.indexOf(t.id) < 0; });
     var lo = rest[k - 1] ? rest[k - 1].order || 0 : null, hi = rest[k] ? rest[k].order || 0 : null;
@@ -1524,8 +1530,8 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && picked.length) setPicked([], null); });
   document.addEventListener("pointerdown", function (e) {   // a plain click anywhere else lets go of the picked tasks
     if (!picked.length || e.shiftKey) return;
-    var h = e.target.closest && e.target.closest(".handle"), li = h && h.closest(".item");
-    if (!li || picked.indexOf(li.dataset.id) < 0) setPicked([], null);
+    var h = e.target.closest && e.target.closest(".handle, .del, .confirm"), li = h && h.closest(".item");
+    if (!li || picked.indexOf(li.dataset.id) < 0) { setPicked([], null); if (confirming) { confirming = null; render(); } }
   }, true);
   function onDragStart(e) {
     var handle = e.target.closest(".handle"); if (!handle || !canEdit) return;
