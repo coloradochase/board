@@ -444,9 +444,9 @@ function mmss(sec) {
 }
 // The song's waveform (the same one as on the Music tab), as mirrored bars.
 // Exaggerated so sections stand out. Each bar is the average level of its slice of the song;
-// anything more than WAVE_RANGE below the loudest bar shrinks to a thin line, and WAVE_POWER
-// pushes the in-between levels further apart.
-var WAVE_RANGE = 20, WAVE_POWER = 1.8;
+// anything more than WAVE_RANGE below the loudest bar drops to WAVE_FLOOR (% of full height),
+// and WAVE_POWER pushes the in-between levels further apart.
+var WAVE_RANGE = 26, WAVE_POWER = 1.5, WAVE_FLOOR = 18;
 function waveSvg(peaks) {
   if (!Array.isArray(peaks) || !peaks.length) return '';
   var n = Math.min(100, peaks.length), w = 100 / n, bars = '', vals = [];
@@ -458,7 +458,7 @@ function waveSvg(peaks) {
   var hi = Math.max.apply(null, vals) || 1;
   for (var i = 0; i < n; i++) {
     var f = Math.max(0, Math.min(1, (vals[i] - (hi - WAVE_RANGE)) / WAVE_RANGE));
-    var p = Math.max(4, Math.pow(f, WAVE_POWER) * 100);
+    var p = WAVE_FLOOR + Math.pow(f, WAVE_POWER) * (100 - WAVE_FLOOR);
     bars += '<rect x="' + (i * w + w * 0.18).toFixed(2) + '" y="' + ((100 - p) / 2).toFixed(1) + '" width="' + (w * 0.64).toFixed(2) + '" height="' + p.toFixed(1) + '" rx="' + (w * 0.3).toFixed(2) + '"/>';
   }
   return '<svg class="swave" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' + bars + '</svg>';
