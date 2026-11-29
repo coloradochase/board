@@ -24,9 +24,10 @@
   .clock .ampm { font-size: 2.6vw; font-weight: 300; letter-spacing: .05em; margin-left: .6vw; }
   .date { font-size: 2.3vw; font-weight: 300; margin-top: 2vh; opacity: .92; white-space: nowrap; }
 
-  .panel { width: 28vw; flex: none; max-height: 88vh; overflow: hidden; background: rgba(0,0,0,.38);
+  .left { width: 28vw; flex: none; height: 88vh; display: flex; flex-direction: column; gap: 2vh; }
+  .panel { flex: 0 1 auto; min-height: 0; overflow: hidden; background: rgba(0,0,0,.38);
     border-radius: 1.4vw; padding: 2.4vw 2.4vw 1.6vw; box-sizing: border-box; }
-  .panel.fade { height: 88vh;
+  .panel.fade {
     -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 62%, transparent 100%);
     mask-image: linear-gradient(180deg, #000 0%, #000 62%, transparent 100%); }
   .day { margin: 2vw 0 1.1vw; font-size: 1.2vw; font-weight: 500; letter-spacing: .25em;
@@ -57,6 +58,20 @@
     mask-image: linear-gradient(180deg, #000 0%, #000 70%, transparent 100%); }
   .todo-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 1.2vw; }
   .todo-head .day { margin: 0; }
+  /* Music to finish: bottom left, one unfinished song at a time */
+  .music { flex: none; margin-top: auto; max-height: 42vh; overflow: hidden; background: rgba(0,0,0,.38);
+    border-radius: 1.4vw; padding: 2vw 2.4vw 1.6vw; box-sizing: border-box; }
+  .music .song { transition: opacity .8s ease; }
+  .music .song.out { opacity: 0; }
+  .music .stitle { font-size: 1.9vw; font-weight: 400; line-height: 1.2; }
+  .music .smeta { font-size: 1.15vw; opacity: .7; margin-top: .4vw; }
+  .music .stodo { list-style: none; margin: 1vw 0 0; padding: 0; }
+  .music .stodo li { font-size: 1.2vw; line-height: 1.35; margin-bottom: .45vw; padding-left: 1.5vw; position: relative; }
+  .music .stodo li::before { content: ''; position: absolute; left: 0; top: .35vw; width: .75vw; height: .75vw;
+    border: .12vw solid rgba(255,255,255,.7); border-radius: .2vw; box-sizing: border-box; }
+  .music .smore { font-size: 1vw; opacity: .55; margin-top: .2vw; }
+  .music .snotes { font-size: 1.05vw; line-height: 1.4; opacity: .65; margin-top: .8vw;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .todo-count { font-size: 1.1vw; opacity: .6; }
   .task { display: flex; gap: 1vw; align-items: flex-start; margin-bottom: 1vw; }
   .task .box { flex: none; width: 1.25vw; height: 1.25vw; margin-top: .35vw; border: .14vw solid rgba(255,255,255,.75);
@@ -98,8 +113,14 @@
 <div class="shade"></div>
 
 <div class="wrap">
-  <div class="panel" id="panel">
-    <div id="events"></div>
+  <div class="left">
+    <div class="panel" id="panel">
+      <div id="events"></div>
+    </div>
+    <div class="music" id="music" hidden>
+      <div class="todo-head"><div class="day">Music to finish</div><div class="todo-count" id="music-count"></div></div>
+      <div class="song" id="song"></div>
+    </div>
   </div>
   <div class="todo" id="todo" hidden>
     <div class="todo-head"><div class="day">To-Do</div><div class="todo-count" id="todo-count"></div></div>
@@ -218,7 +239,7 @@ function tick() {
 
 // ----- Calendar -----
 function fetchCalendar() {
-  if (DEMO) { data = demoData(); lastOk = Date.now(); render(); renderMail(); return; }
+  if (DEMO) { data = demoData(); lastOk = Date.now(); render(); renderMail(); renderSong(false); return; }
   if (!TOKEN) { lastError = 'Add #k=yourtoken to the end of this page’s address.'; render(); return; }
   if (API_URL.indexOf('http') !== 0) { lastError = 'Paste your Apps Script URL into API_URL in index.html.'; render(); return; }
 
@@ -229,7 +250,7 @@ function fetchCalendar() {
       if (json.error) throw new Error(json.error === 'unauthorized' ? 'Token doesn’t match the one in Code.gs.' : json.error);
       data = json; lastOk = Date.now(); lastError = '';
       store('boardCache', JSON.stringify(json));
-      render(); renderMail(); updateStatus();
+      render(); renderMail(); renderSong(false); updateStatus();
       // New photos in the folder (or the first time we learn about them): show one right away.
       var pk = (json.photos || []).slice().sort().join(',');
       if (pk && pk !== photoKey) nextPhoto();
@@ -319,7 +340,7 @@ function render() {
   box.innerHTML = html;
 
   // Fade into the bottom only when the list is longer than the panel.
-  if (box.scrollHeight > window.innerHeight * 0.88 - 40) panel.className = 'panel fade';
+  if (panel.scrollHeight > panel.clientHeight + 2) panel.className = 'panel fade';
 }
 
 function updateStatus() {
@@ -402,8 +423,52 @@ function demoData() {
       { title: 'MC4D March date offer', summary: 'Promoter offered a March 3 slot at $1,500 and needs an answer by Friday.', status: 'Needs reply', people: ['Promoter'], lastDate: Date.now() - 3 * 3600000 },
       { title: 'AGT video call prep', summary: 'Becca shared the questions for Friday. Nothing needed until then.', status: 'FYI', people: ['Becca Haddad'], lastDate: Date.now() - 26 * 3600000 },
       { title: 'Mix revisions for Gone', summary: 'Sent v3 to Carson, waiting on his notes.', status: 'Waiting on them', people: ['Carson Becker'], lastDate: Date.now() - 2 * 86400000 }
-    ] }
+    ] },
+    songs: [
+      { title: 'Die Next to You (Remix)', stage: 'Finish for mix', length: 214.6, todos: ['Tighten the second drop', 'Print vocal stems', 'Send to Rhea for mix'], notes: 'Try the alt chorus synth from v3.' },
+      { title: 'Gone', stage: 'Vox', length: 187, todos: ['Comp lead vocal'], notes: '' }
+    ]
   };
+}
+
+// ----- Music to finish (the Music tab on the to-do site) -----
+// Unfinished songs come through the calendar script with your token (the database keeps them
+// private). One song shows at a time, changing every SONG_SECONDS.
+var SONG_SECONDS = 60;
+var songIdx = 0, songShownAt = 0, songKey = '';
+function mmss(sec) {
+  sec = Math.round(sec || 0);
+  return Math.floor(sec / 60) + ':' + pad(sec % 60);
+}
+function renderSong(advance) {
+  var box = document.getElementById('music');
+  var list = data && Array.isArray(data.songs) ? data.songs : null;
+  if (!list || !list.length) { box.hidden = true; return; }
+  var key = list.map(function (s) { return s.title; }).join('|');
+  if (key !== songKey) { songKey = key; if (songIdx >= list.length) songIdx = 0; }
+  if (advance) songIdx = (songIdx + 1) % list.length;
+  var s = list[songIdx % list.length];
+  var meta = [];
+  if (s.length) meta.push(mmss(s.length));
+  if (s.stage) meta.push(s.stage);
+  var todos = s.todos || [], shown = todos.slice(0, 4);
+  var html = '<div class="stitle">' + esc(s.title || 'Untitled') + '</div>' +
+    (meta.length ? '<div class="smeta">' + esc(meta.join(' \u00b7 ')) + '</div>' : '');
+  if (shown.length) {
+    html += '<ul class="stodo">' + shown.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>';
+    if (todos.length > shown.length) html += '<div class="smore">+ ' + (todos.length - shown.length) + ' more</div>';
+  }
+  if (s.notes) html += '<div class="snotes">' + esc(s.notes) + '</div>';
+  document.getElementById('music-count').textContent = list.length > 1 ? (songIdx % list.length + 1) + ' of ' + list.length : '';
+  var el = document.getElementById('song');
+  box.hidden = false;
+  if (advance) {
+    el.className = 'song out';
+    setTimeout(function () { el.innerHTML = html; el.className = 'song'; }, 800);
+  } else {
+    el.innerHTML = html;
+  }
+  if (advance || !songShownAt) songShownAt = Date.now();
 }
 
 // ----- Emails (the same cards as the Emails tab on the to-do site) -----
@@ -619,6 +684,8 @@ nextPhoto();
 setInterval(fetchCalendar, CALENDAR_REFRESH_MIN * 60 * 1000);
 setInterval(nextPhoto, PHOTO_CHANGE_MIN * 60 * 1000);
 setInterval(checkAlerts, 15 * 1000);
+renderSong(false);
+setInterval(function () { renderSong(true); }, SONG_SECONDS * 1000);
 </script>
 </body>
 </html>
