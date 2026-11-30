@@ -324,6 +324,13 @@ function isAutoReply(h) {
 // The same email chain gets the same key even when Gmail splits it (Re:, Fwd:, OOO replies, tags).
 function threadKey(subject) {
   var s = String(subject || '').toLowerCase().replace(/^.*\b(re|fwd?|aw|wg|tr|antw)\s*:\s*/, '');
+  var e;   // e-signature notices (DocuSign and the like) share a key with the agreement they're about
+  do {
+    e = s;
+    s = s.replace(/^\s*(you just signed|you have signed|completed|complete with docusign|please docusign|please sign|signature requested( on)?|reminder|action required|signed|voided|declined)\b\s*[:|\-–—]?\s*/, '');
+    s = s.replace(/^\s*for [a-z0-9 .'&-]{1,40}? signature\s*[:|\-–—]?\s*/, '');
+  } while (s !== e);
+  s = s.replace(/\s*[|\-–—:]\s*(signature requested|requested|sent|completed|signed|voided|declined) by .*$/, '');
   s = s.replace(/\[[^\]]*\]/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
   return s.length >= 8 ? s : '';
 }
