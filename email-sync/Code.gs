@@ -63,7 +63,11 @@ function runSync(started) {
     list = list.concat(page.threads || []); pageToken = page.nextPageToken;
   } while (pageToken && list.length < MAX_THREADS);
   // Cards stay on the board until someone removes them with the X; the sync only adds and updates.
-  var onBoard = {}; listDocIds('emails').forEach(function (id) { onBoard[id] = true; });
+  var onBoard = {}, byKey = {};   // one card per email chain: threads with the same subject share a card
+  listDocs('emails', ['subject', 'lastDate']).forEach(function (d) {
+    onBoard[d.id] = true;
+    var k = threadKey(d.subject); if (k && (!byKey[k] || (d.lastDate || 0) > byKey[k].lastDate)) byKey[k] = { id: d.id, lastDate: d.lastDate || 0 };
+  });
 
   var next = {}, todo = [];
   list.forEach(function (t) {
@@ -76,6 +80,11 @@ function runSync(started) {
   for (var i = 0; i < todo.length; i += BATCH) {
     if (Date.now() - started > TIME_BUDGET_MS) { finished = false; break; }
     var batch = todo.slice(i, i + BATCH).map(function (t) { return describe(t.id, t.historyId, me); });
+    batch = batch.filter(function (b) {   // out-of-office and other auto-replies never get a card
+      if (b.auto) next[b.id] = { h: b.historyId, r: 0 };
+      return !b.auto;
+    });
+    if (!batch.length) continue;
     var t0 = Date.now();
     var results;
     try { results = askGemini(key, batch, me); }
@@ -84,14 +93,20 @@ function runSync(started) {
     batch.forEach(function (b) {
       var r = results.filter(function (x) { return x.id === b.id; })[0];
       if (!r) return;   // the AI skipped this one: leave it unseen so the next run asks again
-      var relevant = !!(r.relevant && r.title), was = !!(onBoard[b.id] || (seen[b.id] && seen[b.id].r));
+      var k = threadKey(b.subject), same = !onBoard[b.id] && k && byKey[k];
+      var target = same ? same.id : b.id;   // another thread of a chain already on the board: update that card
+      var relevant = !!(r.relevant && r.title), was = !!(onBoard[target] || (seen[b.id] && seen[b.id].r));
       next[b.id] = { h: b.historyId, r: relevant || was ? 1 : 0 };
+      if (same && b.lastDate <= same.lastDate) return;   // an older piece of a chain the card already covers
       if (!relevant && was) {   // once a business conversation, always one: just note the newest message
-        patchDoc('emails/' + b.id, { lastDate: b.lastDate, people: b.people });
+        patchDoc('emails/' + target, { lastDate: b.lastDate, people: b.people });
+        if (k) byKey[k] = { id: target, lastDate: b.lastDate };
         return;
       }
       if (relevant) {
-        writeDoc('emails/' + b.id, {
+        onBoard[target] = true;
+        if (k) byKey[k] = { id: target, lastDate: b.lastDate };
+        writeDoc('emails/' + target, {
           title: cleanTitle(r.title),
           summary: clip(r.summary || '', 240),
           status: ['Needs reply', 'Waiting on them', 'FYI'].indexOf(r.status) >= 0 ? r.status : 'FYI',
@@ -133,6 +148,28 @@ function runSync(started) {
 function backfill() {
   PropertiesService.getScriptProperties().deleteProperty('SEEN');
   syncEmails();
+}
+
+// One-time cleanup: folds cards that belong to the same email chain into one card. Keeps the card you
+// renamed, flagged or moved (else one you didn't hide, else the newest) and removes the rest. Run from the editor.
+function mergeDuplicates() {
+  var prefs = {}, hidden = {};
+  listDocs('emailsPrefs', ['title']).forEach(function (d) { prefs[d.id] = true; });
+  listDocs('emailsHidden', ['lastDate']).forEach(function (d) { hidden[d.id] = true; });
+  var groups = {};
+  listDocs('emails', ['subject', 'lastDate', 'title']).forEach(function (d) {
+    var k = threadKey(d.subject) || d.id; (groups[k] = groups[k] || []).push(d);
+  });
+  Object.keys(groups).forEach(function (k) {
+    var g = groups[k]; if (g.length < 2) return;
+    g.sort(function (a, b) {
+      return (prefs[b.id] ? 1 : 0) - (prefs[a.id] ? 1 : 0) || (hidden[a.id] ? 1 : 0) - (hidden[b.id] ? 1 : 0) || (b.lastDate || 0) - (a.lastDate || 0);
+    });
+    g.slice(1).forEach(function (d) {
+      deleteDoc('emails/' + d.id); deleteDoc('emailsHidden/' + d.id); deleteDoc('emailsPrefs/' + d.id);
+      Logger.log('Folded "' + d.title + '" into "' + g[0].title + '"');
+    });
+  });
 }
 
 // One-time tidy: applies cleanTitle to every conversation name already on the board. Run from the editor.
@@ -255,10 +292,11 @@ function hex(s) {
 function describe(id, historyId, me) {
   var t = Gmail.Users.Threads.get('me', id, { format: 'full' });
   var msgs = t.messages || [];
-  var people = {}, subject = '', out = [];
+  var people = {}, subject = '', out = [], auto = msgs.length > 0;
   msgs.forEach(function (m, i) {
     var h = headers(m.payload);
     if (i === 0) subject = h.subject || '(no subject)';
+    if (!isAutoReply(h)) auto = false;
     [h.from, h.to, h.cc].forEach(function (v) { addresses(v).forEach(function (a) {
       if (a.email !== me && !people[a.email]) people[a.email] = a.name || a.email.split('@')[0];
     }); });
@@ -268,11 +306,26 @@ function describe(id, historyId, me) {
     out.push({ from: h.from || '', date: new Date(Number(m.internalDate)).toISOString(), text: clip(stripQuoted(bodyText(m.payload)), 1200) });
   });
   return {
-    id: id, historyId: historyId, subject: subject,
+    id: id, historyId: historyId, subject: subject, auto: auto,
     lastDate: msgs.length ? Number(msgs[msgs.length - 1].internalDate) : Date.now(),
     people: Object.keys(people).slice(0, 5).map(function (k) { return people[k]; }),
     messages: out
   };
+}
+
+// Out-of-office and other automatic replies.
+function isAutoReply(h) {
+  var as = (h['auto-submitted'] || '').toLowerCase();
+  if (as && as !== 'no') return true;
+  if (h['x-autoreply'] || h['x-autorespond']) return true;
+  return /^\s*(ooo\b|out of (the )?office|automatic reply|auto.?reply|autoreply|away from (the )?office)/i.test(h.subject || '');
+}
+
+// The same email chain gets the same key even when Gmail splits it (Re:, Fwd:, OOO replies, tags).
+function threadKey(subject) {
+  var s = String(subject || '').toLowerCase().replace(/^.*\b(re|fwd?|aw|wg|tr|antw)\s*:\s*/, '');
+  s = s.replace(/\[[^\]]*\]/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+  return s.length >= 8 ? s : '';
 }
 
 function headers(payload) {
@@ -599,6 +652,19 @@ function getDoc(path) {
 function patchDoc(path, obj) {
   var fields = {}, mask = Object.keys(obj).map(function (k) { fields[k] = toValue(obj[k]); return 'updateMask.fieldPaths=' + k; }).join('&');
   return !!fsFetch(FS + '/' + path + '?currentDocument.exists=true&' + mask, 'patch', { fields: fields });
+}
+function listDocs(col, fields) {
+  var out = [], token = '', mask = fields.map(function (f) { return '&mask.fieldPaths=' + f; }).join('');
+  do {
+    var r = fsFetch(FS + '/' + col + '?pageSize=300' + mask + (token ? '&pageToken=' + token : ''), 'get') || {};
+    (r.documents || []).forEach(function (d) {
+      var o = { id: d.name.split('/').pop() };
+      Object.keys(d.fields || {}).forEach(function (k) { o[k] = fromValue(d.fields[k]); });
+      out.push(o);
+    });
+    token = r.nextPageToken || '';
+  } while (token);
+  return out;
 }
 function listDocIds(col) {
   var ids = [], token = '';
