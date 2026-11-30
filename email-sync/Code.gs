@@ -92,7 +92,7 @@ function runSync(started) {
       }
       if (relevant) {
         writeDoc('emails/' + b.id, {
-          title: clip(r.title, 60),
+          title: cleanTitle(r.title),
           summary: clip(r.summary || '', 240),
           status: ['Needs reply', 'Waiting on them', 'FYI'].indexOf(r.status) >= 0 ? r.status : 'FYI',
           people: b.people,
@@ -315,7 +315,8 @@ function askGemini(key, batch, me) {
     'content, management, contracts and gig payments. false for receipts, shipping, newsletters, marketing, automated ' +
     'notifications, account or security mail, and personal, family or medical mail.\n' +
     'For relevant threads also write:\n' +
-    '- "title": "Chasyn × <counterpart>", where counterpart is the company, artist, venue or person on the other side. Max 40 characters.\n' +
+    '- "title": exactly "Chasyn × <counterpart>", where counterpart is just the name of the company, artist, venue or person on the other side ' +
+    '(1 to 4 words, in English, e.g. "Chasyn × JBL" or "Chasyn × Red Rocks"). Never put a topic, status or summary in the title. Max 40 characters.\n' +
     '- "summary": one or two plain sentences on where things stand and the next step. Max 200 characters. No em dashes.\n' +
     '- "status": "Needs reply" if the latest message came from someone outside Chase\'s team and asks something of him; ' +
     '"Waiting on them" if Chase or his team sent the latest message; otherwise "FYI".\n' +
@@ -601,6 +602,11 @@ function listDocIds(col) {
 }
 
 function clip(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+// Keeps conversation names short and tidy: one line, "Chasyn × Name", no stray foreign text.
+function cleanTitle(t) {
+  t = String(t || '').split(/\r?\n/)[0].replace(/[\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]+/g, '').replace(/^Chasyn\s+x\s+/i, 'Chasyn × ').replace(/\s+/g, ' ').trim();
+  return clip(t, 48);
+}
 
 // Publishes the Firestore security rules below (the Firebase console's Publish button has been unreliable).
 // To change rules: edit RULES, then run publishRules.
