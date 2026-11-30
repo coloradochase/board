@@ -135,6 +135,15 @@ function backfill() {
   syncEmails();
 }
 
+// One-time tidy: applies cleanTitle to every conversation name already on the board. Run from the editor.
+function tidyTitles() {
+  listDocIds('emails').forEach(function (id) {
+    var d = getDoc('emails/' + id); if (!d) return;
+    var t = cleanTitle(d.title);
+    if (t && t !== d.title) { patchDoc('emails/' + id, { title: t }); Logger.log(d.title + '  ->  ' + t); }
+  });
+}
+
 // Quick check that the Gemini key works (run from the editor).
 function testGemini() {
   var key = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
