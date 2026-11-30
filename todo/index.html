@@ -170,6 +170,27 @@ body {
 .mail-undo button { flex: none; }
 .mail-item.leaving { overflow: hidden; opacity: 0; border-bottom-color: transparent; transition: height .22s ease, opacity .16s ease; pointer-events: none; }
 .mail-card, .mc-x { -webkit-tap-highlight-color: transparent; }
+/* conversation tools: drag grip, flag, editable title */
+.mail-item .mail-card { padding-left: 30px; padding-right: 80px; }
+.mail-item.is-hidden .mail-card { padding-left: 16px; }
+.mc-grip { position: absolute; left: 4px; top: 12px; width: 22px; height: 30px; border: 0; background: none; color: var(--muted); cursor: grab; touch-action: none; display: grid; place-items: center; padding: 0; border-radius: 6px; opacity: .35; transition: opacity .15s; }
+.mc-grip svg { width: 9px; height: 14px; fill: currentColor; }
+.mail-item:hover .mc-grip, .mc-grip:focus-visible { opacity: 1; }
+.mc-flag { position: absolute; top: 10px; right: 42px; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; display: grid; place-items: center; padding: 0; opacity: .5; }
+.mc-flag svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.mail-item:hover .mc-flag, .mc-flag:focus-visible { opacity: 1; }
+.mc-flag:hover { background: var(--accent-soft); color: var(--ink); }
+.mail-item.flagged { background: color-mix(in srgb, #f2c230 16%, transparent); }
+.mail-item.flagged::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: #f2c230; }
+.mail-item.flagged .mail-card:hover { background: color-mix(in srgb, #f2c230 10%, transparent); }
+.mail-item.flagged .mc-flag { opacity: 1; color: #f2c230; }
+.mail-item.flagged .mc-flag svg { fill: currentColor; }
+body:not(.readonly) .mail-item:not(.is-hidden) .mc-title { cursor: text; border-radius: 4px; }
+body:not(.readonly) .mail-item:not(.is-hidden) .mc-title:hover { box-shadow: 0 1px 0 var(--muted); }
+.mc-title-in { font-family: var(--display); font-weight: 700; font-size: 16px; line-height: 1.3; flex: 1; min-width: 0; color: var(--ink); background: var(--sheet); border: 1px solid var(--accent); border-radius: 6px; padding: 1px 6px; margin: -2px -7px; outline: none; }
+.mail-item.m-drag { z-index: 5; background: var(--sheet); box-shadow: 0 10px 30px rgba(0,0,0,.25); border-radius: 8px; }
+.mail-item.m-anim { transition: transform .15s ease; }
+@media (hover: none) { .mc-grip, .mc-flag { opacity: .6; } }
 .mail-undo button { font: 500 13px var(--body); color: var(--sheet); background: transparent; border: 1px solid currentColor; border-radius: 999px; padding: 4px 12px; cursor: pointer; }
 @media (hover: none) { .mc-x { opacity: .8; width: 40px; height: 40px; top: 6px; right: 4px; } }
 header { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -1635,6 +1656,16 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
 
   // ---------- emails (team only; the rules hide them from everyone else) ----------
   var showHidden = false, mailNodes = {}, mailTasks = null, mailMeta = null, mailUnsubs = [], mailHidden = {}, undoTimer = 0, lastHidden = null;
+  var mailPrefs = {}, mailEditing = null, mailDrag = null;   // prefs: your own title, order and flag for each conversation
+  var MFLAG = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 13V1.8M3 2h7.5l-1.6 2.6L10.5 7.2H3"/></svg>';
+  function mailTitle(m) { var p = mailPrefs[m.id]; return (p && p.title) || m.title || m.subject || "Email"; }
+  function setPref(id, patch) {
+    var p = mailPrefs[id] = Object.assign({}, mailPrefs[id] || {}, patch);
+    Object.keys(patch).forEach(function (k) { if (patch[k] === DEL) delete p[k]; });
+    var out = { updatedAt: Date.now() };
+    Object.keys(patch).forEach(function (k) { out[k] = patch[k] === DEL ? firebase.firestore.FieldValue.delete() : patch[k]; });
+    return col.firestore.collection("emailsPrefs").doc(id).set(out, { merge: true }).catch(denied);
+  }
   var XICON = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8"/></svg>';
   var wideMQ = window.matchMedia("(min-width: 701px)");
   function setTab(tab) {
@@ -1707,17 +1738,23 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     var items = mailTasks.filter(function (m) {
       var h = mailHidden[m.id];
       return !(h && (m.lastDate || 0) <= (h.lastDate || 0));
-    }).sort(function (a, b) {
+    }).sort(function (a, b) {   // new ones (no place yet) on top, then the order you dragged them into
+      var oa = (mailPrefs[a.id] || {}).order, ob = (mailPrefs[b.id] || {}).order;
+      var ua = typeof oa !== "number", ub = typeof ob !== "number";
+      if (ua !== ub) return ua ? -1 : 1;
+      if (!ua) return oa - ob;
       var ra = a.status in RANK ? RANK[a.status] : 2, rb = b.status in RANK ? RANK[b.status] : 2;
       var r = ra - rb;
       return r || (b.lastDate || 0) - (a.lastDate || 0);
     });
+    if (mailDrag || mailEditing) return;   // don't redraw under your hands
     var keep = {}, cur = list.firstChild;
     items.forEach(function (m) {
-      var key = JSON.stringify([m.title, m.subject, m.status, m.summary, m.people, m.link, m.lastDate ? ago(m.lastDate) : ""]);
+      var pr = mailPrefs[m.id] || {};
+      var key = JSON.stringify([mailTitle(m), !!pr.flag, canEdit, m.subject, m.status, m.summary, m.people, m.link, m.lastDate ? ago(m.lastDate) : ""]);
       keep[m.id] = true;
       var old = mailNodes[m.id], node = old && old.key === key ? old.el : buildMail(m);
-      if (old && old.el !== node) old.el.remove();
+      if (old && old.el !== node) { if (cur === old.el) cur = cur.nextSibling; old.el.remove(); }
       mailNodes[m.id] = { key: key, el: node };
       while (cur && cur.classList.contains("leaving")) cur = cur.nextSibling;
       if (cur === node) cur = cur.nextSibling; else list.insertBefore(node, cur);
@@ -1736,7 +1773,8 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
       a.target = "_blank"; a.rel = "noopener";
       a.title = m.subject || "";
       var top = document.createElement("div"); top.className = "mc-top";
-      var t = document.createElement("span"); t.className = "mc-title"; t.textContent = m.title || m.subject || "Email";
+      var t = document.createElement("span"); t.className = "mc-title"; t.textContent = mailTitle(m);
+      if (canEdit) t.title = "Click to rename";
       var c = document.createElement("span"); c.className = "chip " + (CHIP[m.status] || "fyi"); c.textContent = m.status || "FYI";
       top.appendChild(t); top.appendChild(c); a.appendChild(top);
       if (m.summary) { var p = document.createElement("p"); p.className = "mc-sum"; p.textContent = m.summary; a.appendChild(p); }
@@ -1747,12 +1785,93 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
       var wrap = document.createElement("div"); wrap.className = "mail-item";
       var x = document.createElement("button");
       x.type = "button"; x.className = "mc-x"; x.innerHTML = XICON;
-      x.setAttribute("aria-label", "Hide this email"); x.title = "Hide (comes back if there's a new message)";
+      x.setAttribute("aria-label", "Hide this email"); x.title = "Remove (comes back only if there's a new message)";
       x.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); hideMail(m); });
       wrap.appendChild(a); wrap.appendChild(x);
       wrap.dataset.id = m.id;
+      if ((mailPrefs[m.id] || {}).flag) wrap.classList.add("flagged");
+      if (canEdit) {
+        var g = document.createElement("button");
+        g.type = "button"; g.className = "mc-grip"; g.innerHTML = GRIP; g.setAttribute("aria-label", "Drag to reorder"); g.title = "Drag to reorder";
+        var f = document.createElement("button");
+        f.type = "button"; f.className = "mc-flag"; f.innerHTML = MFLAG;
+        f.setAttribute("aria-label", "Flag this conversation"); f.title = "Flag";
+        f.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); var on = !(mailPrefs[m.id] || {}).flag; setPref(m.id, { flag: on }); wrap.classList.toggle("flagged", on); delete mailNodes[m.id].key; });
+        t.addEventListener("click", function (e) { if (wrap.classList.contains("is-hidden")) return; e.preventDefault(); e.stopPropagation(); editMailTitle(m, wrap); });
+        wrap.insertBefore(g, a); wrap.appendChild(f);
+      }
       return wrap;
   }
+  function editMailTitle(m, wrap) {
+    if (wrap.classList.contains("is-hidden")) return;
+    var span = wrap.querySelector(".mc-title"); if (!span) return;
+    var inp = document.createElement("input");
+    inp.type = "text"; inp.className = "mc-title-in"; inp.maxLength = 80; inp.value = mailTitle(m);
+    inp.setAttribute("aria-label", "Conversation name");
+    span.replaceWith(inp); mailEditing = m.id;
+    inp.focus(); inp.select();
+    var done = false;
+    function finish(save) {
+      if (done) return; done = true; mailEditing = null;
+      var v = inp.value.trim();
+      if (save && v !== mailTitle(m)) setPref(m.id, { title: v && v !== m.title ? v : DEL });   // empty puts the AI's name back
+      if (mailNodes[m.id]) mailNodes[m.id].key = null;
+      renderMail();
+    }
+    ["click", "pointerdown", "mousedown"].forEach(function (ev) { inp.addEventListener(ev, function (e) { e.stopPropagation(); if (ev === "click") e.preventDefault(); }); });
+    inp.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); finish(true); }
+      else if (e.key === "Escape") { e.preventDefault(); finish(false); }
+    });
+    inp.addEventListener("blur", function () { finish(true); });
+  }
+  // drag the grip to reorder conversations
+  $("mail-list").addEventListener("pointerdown", function (e) {
+    var g = e.target.closest(".mc-grip"); if (!g || !canEdit) return;
+    e.preventDefault();
+    var li = g.closest(".mail-item"), items = Array.prototype.slice.call($("mail-list").children).filter(function (el) { return !el.classList.contains("leaving"); });
+    var rects = items.map(function (el) { return el.getBoundingClientRect(); }), i0 = items.indexOf(li);
+    mailDrag = { li: li, items: items, rects: rects, i0: i0, target: i0, y0: e.clientY, y: e.clientY, sy: window.scrollY, h: rects[i0].height };
+    li.classList.add("m-drag"); items.forEach(function (el) { if (el !== li) el.classList.add("m-anim"); });
+    document.body.classList.add("is-dragging");
+    g.setPointerCapture(e.pointerId);
+    (function tick() {
+      if (!mailDrag) return;
+      var d = mailDrag, edge = Math.min(80, innerHeight * 0.12), v = d.y < edge ? -14 : d.y > innerHeight - edge ? 14 : 0;
+      if (v) { var b = window.scrollY; window.scrollBy(0, v); if (window.scrollY !== b) placeMail(); }
+      requestAnimationFrame(tick);
+    })();
+  });
+  function placeMail() {
+    var d = mailDrag, dy = d.y - d.y0 + (window.scrollY - d.sy);
+    d.li.style.transform = "translateY(" + dy + "px)";
+    var mid = d.rects[d.i0].top + d.h / 2 + dy, t = 0;
+    for (var i = 0; i < d.rects.length; i++) if (mid > d.rects[i].top + d.rects[i].height / 2) t = i;
+    d.target = t;
+    d.items.forEach(function (el, i) {
+      if (el === d.li) return;
+      var sh = d.i0 < t && i > d.i0 && i <= t ? -d.h : d.i0 > t && i < d.i0 && i >= t ? d.h : 0;
+      el.style.transform = sh ? "translateY(" + sh + "px)" : "";
+    });
+  }
+  $("mail-list").addEventListener("pointermove", function (e) { if (mailDrag) { mailDrag.y = e.clientY; placeMail(); } });
+  function dropMail() {
+    var d = mailDrag; if (!d) return; mailDrag = null;
+    d.items.forEach(function (el) { el.style.transform = ""; el.classList.remove("m-drag", "m-anim"); });
+    document.body.classList.remove("is-dragging");
+    if (d.target !== d.i0) {
+      var ids = d.items.map(function (el) { return el.dataset.id; });
+      ids.splice(d.target, 0, ids.splice(d.i0, 1)[0]);
+      var list = $("mail-list");
+      ids.forEach(function (id, i) {   // put the cards in their new places now, then save each new position
+        var el = mailNodes[id] && mailNodes[id].el; if (el) list.appendChild(el);
+        if ((mailPrefs[id] || {}).order !== (i + 1) * 1000) setPref(id, { order: (i + 1) * 1000 });
+      });
+    }
+    renderMail();
+  }
+  $("mail-list").addEventListener("pointerup", dropMail);
+  $("mail-list").addEventListener("pointercancel", dropMail);
   function isHidden(m) { var h = mailHidden[m.id]; return !!(h && (m.lastDate || 0) <= (h.lastDate || 0)); }
   function renderHidden() {
     var hid = (mailTasks || []).filter(isHidden).sort(function (a, b) { return (b.lastDate || 0) - (a.lastDate || 0); });
@@ -1767,7 +1886,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     hid.forEach(function (m) {
       var wrap = buildMail(m);
       wrap.classList.add("is-hidden");
-      var x = wrap.querySelector(".mc-x"); if (x) x.remove();
+      wrap.querySelectorAll(".mc-x, .mc-grip, .mc-flag").forEach(function (el) { el.remove(); });
       var r = document.createElement("button");
       r.type = "button"; r.className = "mc-restore"; r.textContent = "Restore";
       r.setAttribute("aria-label", "Restore " + (m.title || "this email"));
@@ -1832,6 +1951,10 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
       var h = {}; snap.docs.forEach(function (d) { h[d.id] = d.data(); });
       mailHidden = h; renderMail();
     }, function () {}));
+    mailUnsubs.push(db.collection("emailsPrefs").onSnapshot(function (snap) {
+      var p = {}; snap.docs.forEach(function (d) { p[d.id] = d.data(); });
+      mailPrefs = p; renderMail();
+    }, function () {}));
     mailUnsubs.push(db.collection("emails").onSnapshot(function (snap) {
       mailTasks = snap.docs.map(function (d) { return Object.assign({}, d.data(), { id: d.id }); });
       showMail(true); renderMail();
@@ -1842,7 +1965,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
   }
   function stopMail() {
     mailUnsubs.forEach(function (u) { try { u(); } catch (e) {} });
-    mailUnsubs = []; mailTasks = null; mailMeta = null; mailHidden = {}; showMail(false);
+    mailUnsubs = []; mailTasks = null; mailMeta = null; mailHidden = {}; mailPrefs = {}; showMail(false);
     mailNodes = {}; $("mail-list").innerHTML = "";
     showHidden = false; $("mail-hidden").hidden = true; $("mail-hidden-list").innerHTML = ""; $("mail-show-hidden").hidden = true;
   }

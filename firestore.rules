@@ -17,11 +17,13 @@ service cloud.firestore {
     }
 
     function validTask(d) {
-      return d.keys().hasOnly(['title', 'done', 'order', 'notes', 'createdAt', 'doneAt'])
+      return d.keys().hasOnly(['title', 'done', 'order', 'notes', 'createdAt', 'doneAt', 'priority', 'assignee'])
         && d.title is string && d.title.size() > 0 && d.title.size() <= 300
         && d.done is bool
         && d.order is number
-        && (!('notes' in d) || (d.notes is string && d.notes.size() <= 5000));
+        && (!('notes' in d) || (d.notes is string && d.notes.size() <= 5000))
+        && (!('priority' in d) || d.priority == 'urgent')
+        && (!('assignee' in d) || d.assignee in ['Becca', 'Sam', 'Carson', 'Chase']);
     }
 
     match /tasks/{taskId} {
@@ -39,6 +41,92 @@ service cloud.firestore {
     match /emailsMeta/{doc} {
       allow read: if isEditor();
       allow write: if false;
+    }
+    // Emails the team hid with the X button (they return when a newer message arrives).
+    match /emailsHidden/{threadId} {
+      allow read, delete: if isEditor();
+      allow create, update: if isEditor()
+        && request.resource.data.keys().hasOnly(['lastDate', 'hiddenAt'])
+        && request.resource.data.lastDate is number;
+    }
+    // The team's own name, place and flag for each conversation (the AI never touches these).
+    match /emailsPrefs/{threadId} {
+      allow read, delete: if isEditor();
+      allow create, update: if isEditor()
+        && request.resource.data.keys().hasOnly(['title', 'order', 'flag', 'updatedAt'])
+        && (!('title' in request.resource.data) || (request.resource.data.title is string && request.resource.data.title.size() <= 80))
+        && (!('order' in request.resource.data) || request.resource.data.order is number)
+        && (!('flag' in request.resource.data) || request.resource.data.flag is bool);
+    }
+
+    // Calendar tab: copied from Google Calendar by the Email Sync script. Team only, read-only.
+    match /events/{eventId} {
+      allow read: if isEditor();
+      allow write: if false;
+    }
+
+    // Roadmap tab: milestones on the year's road. Team only.
+    match /roadmap/{itemId} {
+      allow read, delete: if isEditor();
+      allow create, update: if isEditor()
+        && request.resource.data.keys().hasOnly(['title', 'date', 'notes', 'createdAt', 'updatedAt'])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 120
+        && request.resource.data.date is string && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && (!('notes' in request.resource.data) || (request.resource.data.notes is string && request.resource.data.notes.size() <= 1000));
+    }
+
+    // Meetings tab: title, date, time and notes from the team. The email-sync script (runs as the
+    // project owner) adds the audio status, summary and transcript.
+    match /meetings/{meetId} {
+      allow read, delete: if isEditor();
+      allow create: if isEditor()
+        && request.resource.data.keys().hasOnly(['title', 'date', 'time', 'notes', 'createdAt', 'updatedAt'])
+        && validMeeting(request.resource.data);
+      allow update: if isEditor()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'date', 'time', 'notes', 'updatedAt'])
+        && validMeeting(request.resource.data);
+    }
+    function validMeeting(d) {
+      return d.title is string && d.title.size() <= 120
+        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && (!('time' in d) || (d.time is string && d.time.matches('^([0-9]{2}:[0-9]{2})?$')))
+        && (!('notes' in d) || (d.notes is string && d.notes.size() <= 20000));
+    }
+
+    // Music tab: songs and their stage (0 Idea ... 6 DONE). Team only.
+    match /songs/{songId} {
+      allow read, delete: if isEditor();
+      allow create, update: if isEditor()
+        && request.resource.data.keys().hasOnly(['title', 'stage', 'order', 'createdAt', 'updatedAt', 'notes', 'todos'])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 120
+        && request.resource.data.stage is int
+        && request.resource.data.stage >= 0 && request.resource.data.stage <= 6
+        && request.resource.data.order is number
+        && (!('notes' in request.resource.data) || (request.resource.data.notes is string && request.resource.data.notes.size() <= 5000))
+        && (!('todos' in request.resource.data) || (request.resource.data.todos is list && request.resource.data.todos.size() <= 50));
+    }
+
+    // Music tab: uploaded song versions (the audio lives in Firebase Storage under songs/).
+    match /songFiles/{fileId} {
+      allow read, delete: if isEditor();
+      allow create: if isEditor()
+        && request.resource.data.keys().hasOnly(['songId', 'v', 'name', 'path', 'url', 'size', 'duration', 'peaks', 'createdAt', 'by'])
+        && request.resource.data.songId is string
+        && request.resource.data.v is int && request.resource.data.v > 0
+        && request.resource.data.path is string && request.resource.data.path.matches('^songs/.+')
+        && request.resource.data.url is string && request.resource.data.url.matches('^https://firebasestorage[.]googleapis[.]com/.+')
+        && request.resource.data.peaks is list && request.resource.data.peaks.size() <= 400;
+    }
+
+    // Header photo carousel: small photos the team uploads (files live in Storage under photos/).
+    match /headerPhotos/{photoId} {
+      allow read, delete: if isEditor();
+      allow create: if isEditor()
+        && request.resource.data.keys().hasOnly(['path', 'url', 'w', 'h', 'createdAt', 'by'])
+        && request.resource.data.path is string && request.resource.data.path.matches('^photos/.+')
+        && request.resource.data.url is string && request.resource.data.url.matches('^https://firebasestorage[.]googleapis[.]com/.+');
     }
 
     // The team list itself is private; only the rules above read it.

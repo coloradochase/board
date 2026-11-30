@@ -1,28 +1,36 @@
 /**
  * Chasyn Email Sync
  * Every 15 minutes: reads recent Primary-inbox threads, asks Gemini which ones are
- * Chasyn business and to title + summarize them, then saves those cards to the
- * private "emails" section of the chasyn-board Firebase database.
+ * Chasyn business and to title + summarize them (plus any dates they mention), then
+ * saves those cards to the private "emails" section of the chasyn-board Firebase
+ * database. It also copies the CHASYN and Life calendars into the private "events"
+ * section for the site's Calendar tab.
  *
  * Setup (once):
  *   1. Project Settings > Script Properties > add GEMINI_API_KEY = your key from aistudio.google.com
+ *      (optional) TEAM = who's on the team, e.g. "Becca (manager), Sam, Carson", to help the AI
  *   2. Run setup() and approve the permissions.
+ *   3. Deploy > New deployment > Web app (execute as me, access: anyone), then put the web app
+ *      address in CAL_API in todo/index.html. That turns on "+ Add event" on the Calendar tab.
  * To keep a thread off the board, give it the Gmail label  hide-from-board
  */
 
 var PROJECT_ID = 'chasyn-board';
 var LOOKBACK_DAYS = 14;
-var MAX_THREADS = 40;
+var MAX_THREADS = 100;
 var HIDE_LABEL = 'hide-from-board';
 var BATCH = 5;
 var TIME_BUDGET_MS = 4.5 * 60 * 1000;   // Apps Script stops runs at 6 minutes; save and stop before that
 var MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest'];   // fast, cheap models; first one that exists is used
-var TEAM = 'Becca Haddad (manager, beccahaddadmgmt@gmail.com), Sam (sam@consigmgmt.com), Carson Becker (carson@carsonbecker.com)';
+var CALENDARS = ['CHASYN'];   // shown as their own names; your main calendar is added as "Life"
+var CAL_PAST_DAYS = 7, CAL_FUTURE_DAYS = 120;
+var TZ = 'America/Denver';
 
 var FS = 'https://firestore.googleapis.com/v1/projects/' + PROJECT_ID + '/databases/(default)/documents';
 
 // ---------- entry points ----------
 function setup() {
+  PropertiesService.getScriptProperties().deleteProperty('SEEN');   // re-read recent threads once (picks up dates)
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('syncEmails').timeBased().everyMinutes(15).create();
   syncEmails();
@@ -32,7 +40,11 @@ function syncEmails() {
   var started = Date.now();
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) { Logger.log('Another sync is still running; skipping.'); return; }
-  try { runSync(started); } finally { lock.releaseLock(); }
+  try {
+    try { syncCalendar(); } catch (e) { Logger.log('Calendar sync failed: ' + e.message); }
+    runSync(started);
+    try { resumeMeetings(started + TIME_BUDGET_MS); } catch (e) { Logger.log('Meetings failed: ' + e.message); }
+  } finally { lock.releaseLock(); }
 }
 
 function runSync(started) {
@@ -45,7 +57,13 @@ function runSync(started) {
   try { seen = JSON.parse(props.getProperty('SEEN') || '{}'); } catch (e) {}
 
   var q = 'category:primary newer_than:' + LOOKBACK_DAYS + 'd -in:chats -label:' + HIDE_LABEL;
-  var list = Gmail.Users.Threads.list('me', { q: q, maxResults: MAX_THREADS }).threads || [];
+  var list = [], pageToken;
+  do {   // read every recent thread (up to MAX_THREADS), not just the first page
+    var page = Gmail.Users.Threads.list('me', { q: q, maxResults: Math.min(100, MAX_THREADS - list.length), pageToken: pageToken });
+    list = list.concat(page.threads || []); pageToken = page.nextPageToken;
+  } while (pageToken && list.length < MAX_THREADS);
+  // Cards stay on the board until someone removes them with the X; the sync only adds and updates.
+  var onBoard = {}; listDocIds('emails').forEach(function (id) { onBoard[id] = true; });
 
   var next = {}, todo = [];
   list.forEach(function (t) {
@@ -65,8 +83,13 @@ function runSync(started) {
     Logger.log('Gemini batch of ' + batch.length + ' took ' + Math.round((Date.now() - t0) / 1000) + 's');
     batch.forEach(function (b) {
       var r = results.filter(function (x) { return x.id === b.id; })[0];
-      var relevant = !!(r && r.relevant && r.title);
-      next[b.id] = { h: b.historyId, r: relevant ? 1 : 0 };
+      if (!r) return;   // the AI skipped this one: leave it unseen so the next run asks again
+      var relevant = !!(r.relevant && r.title), was = !!(onBoard[b.id] || (seen[b.id] && seen[b.id].r));
+      next[b.id] = { h: b.historyId, r: relevant || was ? 1 : 0 };
+      if (!relevant && was) {   // once a business conversation, always one: just note the newest message
+        patchDoc('emails/' + b.id, { lastDate: b.lastDate, people: b.people });
+        return;
+      }
       if (relevant) {
         writeDoc('emails/' + b.id, {
           title: clip(r.title, 60),
@@ -75,7 +98,12 @@ function runSync(started) {
           people: b.people,
           subject: b.subject,
           lastDate: b.lastDate,
-          link: 'https://mail.google.com/mail/?authuser=' + encodeURIComponent(me) + '#all/' + b.id
+          link: 'https://mail.google.com/mail/?authuser=' + encodeURIComponent(me) + '#all/' + b.id,
+          events: (r.events || []).filter(function (ev) {
+            return ev && /^\d{4}-\d{2}-\d{2}$/.test(ev.date || '') && ev.title;
+          }).slice(0, 5).map(function (ev) {
+            return { title: clip(ev.title, 80), date: ev.date, time: /^\d{2}:\d{2}$/.test(ev.time || '') ? ev.time : '' };
+          })
         });
       }
     });
@@ -92,14 +120,19 @@ function runSync(started) {
     return;
   }
 
-  // Remove cards for threads that aged out, were hidden, or stopped being business.
-  var keep = {};
-  Object.keys(next).forEach(function (id) { if (next[id].r) keep[id] = true; });
-  listDocIds('emails').forEach(function (id) { if (!keep[id]) deleteDoc('emails/' + id); });
-
-  writeDoc('emailsMeta/status', { lastRun: Date.now(), count: Object.keys(keep).length });
+  // Nothing is removed here any more: old or quiet conversations stay until someone clicks X on them.
+  var count = Object.keys(onBoard).length;
+  Object.keys(next).forEach(function (id) { if (next[id].r && !onBoard[id]) count++; });
+  writeDoc('emailsMeta/status', { lastRun: Date.now(), count: count });
   props.setProperty('SEEN', JSON.stringify(next));
-  Logger.log('Done: ' + Object.keys(keep).length + ' Chasyn threads on the board');
+  Logger.log('Done: ' + count + ' Chasyn conversations on the board');
+}
+
+// One-time catch-up: re-reads every thread from the lookback window so conversations
+// that dropped off the board come back. Run from the editor.
+function backfill() {
+  PropertiesService.getScriptProperties().deleteProperty('SEEN');
+  syncEmails();
 }
 
 // Quick check that the Gemini key works (run from the editor).
@@ -108,6 +141,105 @@ function testGemini() {
   var t0 = Date.now();
   var r = askGemini(key, [{ id: 'test', subject: 'Booking inquiry', messages: [{ from: 'Promoter <p@example.com>', date: new Date().toISOString(), text: 'Hi Chasyn, are you free to play our venue on March 3? Fee is $1,500.' }] }], 'me@example.com');
   Logger.log(JSON.stringify(r) + ' in ' + Math.round((Date.now() - t0) / 1000) + 's');
+}
+
+// ---------- Calendar ----------
+// Copies CHASYN + your main calendar ("Life") into Firestore "events", writing only what changed.
+function syncCalendar() {
+  var props = PropertiesService.getScriptProperties();
+  var from = new Date(Date.now() - CAL_PAST_DAYS * 864e5), to = new Date(Date.now() + CAL_FUTURE_DAYS * 864e5);
+  var cals = [];
+  CALENDARS.forEach(function (name) { var c = CalendarApp.getCalendarsByName(name)[0]; if (c) cals.push([c, name]); });
+  cals.push([CalendarApp.getDefaultCalendar(), 'Life']);
+  var fmt = function (d, f) { return Utilities.formatDate(d, TZ, f); };
+  var next = {}, docs = {};
+  cals.forEach(function (pair) {
+    pair[0].getEvents(from, to).forEach(function (ev) {
+      var s = ev.getStartTime(), e = ev.getEndTime(), all = ev.isAllDayEvent();
+      var id = pair[1].charAt(0) + '_' + hex(ev.getId() + '|' + s.getTime()).slice(0, 20);
+      var doc = {
+        title: ev.getTitle() || '(No title)', calendar: pair[1], allDay: all, start: s.getTime(),
+        date: all ? Utilities.formatDate(s, pair[0].getTimeZone(), 'yyyy-MM-dd') : fmt(s, 'yyyy-MM-dd'),
+        endDate: all ? Utilities.formatDate(new Date(e.getTime() - 1000), pair[0].getTimeZone(), 'yyyy-MM-dd') : fmt(e, 'yyyy-MM-dd'),
+        time: all ? '' : fmt(s, 'HH:mm'), endTime: all ? '' : fmt(e, 'HH:mm'),
+        location: (ev.getLocation() || '').slice(0, 120)
+      };
+      docs[id] = doc; next[id] = hex(JSON.stringify(doc)).slice(0, 8);
+    });
+  });
+  var seen = {};
+  try { seen = JSON.parse(props.getProperty('CALSEEN') || '{}'); } catch (e) {}
+  var wrote = 0, removed = 0;
+  Object.keys(next).forEach(function (id) { if (seen[id] !== next[id]) { writeDoc('events/' + id, docs[id]); wrote++; } });
+  Object.keys(seen).forEach(function (id) { if (!(id in next)) { deleteDoc('events/' + id); removed++; } });
+  props.setProperty('CALSEEN', JSON.stringify(next));
+  Logger.log('Calendar: ' + Object.keys(next).length + ' events, ' + wrote + ' written, ' + removed + ' removed');
+}
+// ---------- Add events from the Chasyn Management page ----------
+// The page posts here (this script deployed as a web app). Only signed-in team members get through:
+// their sign-in token is checked by reading a team-only document with it, so the database rules decide.
+function doPost(e) {
+  var reply = function (o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); };
+  try {
+    var req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    var who = teamMember(req.idToken);
+    if (!who) return reply({ ok: false, error: 'Sign in with a team account first.' });
+    if (req.action === 'add') {
+      var id = addEvent(req.event || {}, who);
+      syncCalendar();
+      CacheService.getScriptCache().put('calRefresh', '1', 60);
+      return reply({ ok: true, id: id });
+    }
+    if (req.action === 'meetStart') return reply(meetStart(req));
+    if (req.action === 'meetChunk') return reply(meetChunk(req));
+    if (req.action === 'meetProcess' && req.retry) {
+      var mm = getDoc('meetings/' + String(req.id || '').replace(/[^A-Za-z0-9_-]/g, ''));
+      if (mm && mm.status === 'error' && mm.fileUri) patchDoc('meetings/' + req.id, { status: 'processing', error: '' });
+    }
+    if (req.action === 'meetProcess') return reply(processMeeting(String(req.id || ''), Date.now() + 4.5 * 60 * 1000, true));
+    if (req.action === 'refresh') {
+      var cache = CacheService.getScriptCache();
+      if (!cache.get('calRefresh')) { cache.put('calRefresh', '1', 60); syncCalendar(); }
+      return reply({ ok: true });
+    }
+    return reply({ ok: false, error: 'Unknown request.' });
+  } catch (err) {
+    return reply({ ok: false, error: String(err && err.message || err).slice(0, 200) });
+  }
+}
+function teamMember(idToken) {
+  if (typeof idToken !== 'string' || idToken.split('.').length !== 3) return '';
+  var res = UrlFetchApp.fetch(FS + '/emailsMeta/status?mask.fieldPaths=lastRun', {
+    method: 'get', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + idToken }
+  });
+  var code = res.getResponseCode();
+  if (code !== 200 && code !== 404) return '';
+  try {
+    var part = idToken.split('.')[1]; while (part.length % 4) part += '=';
+    return JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(part)).getDataAsString()).email || 'a team member';
+  } catch (x) { return 'a team member'; }
+}
+function addEvent(ev, who) {
+  var title = String(ev.title || '').trim().slice(0, 200);
+  if (!title) throw new Error('Add a title.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ev.date || '')) throw new Error('Pick a date.');
+  var cal = ev.calendar === 'Life' ? CalendarApp.getDefaultCalendar() : CalendarApp.getCalendarsByName(CALENDARS[0])[0];
+  if (!cal) throw new Error('Couldn\'t find the ' + CALENDARS[0] + ' calendar.');
+  var opts = { description: 'Added from Chasyn Management by ' + who };
+  var loc = String(ev.location || '').trim().slice(0, 200);
+  if (loc) opts.location = loc;
+  var hm = /^\d{2}:\d{2}$/;
+  if (ev.allDay || !hm.test(ev.time || '')) {
+    return cal.createAllDayEvent(title, Utilities.parseDate(ev.date, TZ, 'yyyy-MM-dd'), opts).getId();
+  }
+  var start = Utilities.parseDate(ev.date + ' ' + ev.time, TZ, 'yyyy-MM-dd HH:mm');
+  var end = hm.test(ev.endTime || '') ? Utilities.parseDate(ev.date + ' ' + ev.endTime, TZ, 'yyyy-MM-dd HH:mm') : new Date(start.getTime() + 36e5);
+  if (end <= start) end = new Date(end.getTime() + 864e5);   // ends after midnight
+  return cal.createEvent(title, start, end, opts).getId();
+}
+function hex(s) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, s, Utilities.Charset.UTF_8)
+    .map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
 }
 
 // ---------- Gmail ----------
@@ -173,6 +305,8 @@ function stripQuoted(s) {
 
 // ---------- Gemini ----------
 function askGemini(key, batch, me) {
+  var TEAM = PropertiesService.getScriptProperties().getProperty('TEAM') || 'his manager and team';
+  var today = Utilities.formatDate(new Date(), TZ, 'EEEE yyyy-MM-dd');
   var prompt =
     'You keep a team dashboard of active email for Chase Nutting, a Denver DJ and multi-instrumentalist who performs as Chasyn. ' +
     'His email is ' + me + '. His team: ' + TEAM + '.\n\n' +
@@ -185,6 +319,10 @@ function askGemini(key, batch, me) {
     '- "summary": one or two plain sentences on where things stand and the next step. Max 200 characters. No em dashes.\n' +
     '- "status": "Needs reply" if the latest message came from someone outside Chase\'s team and asks something of him; ' +
     '"Waiting on them" if Chase or his team sent the latest message; otherwise "FYI".\n' +
+    '- "events": upcoming dated commitments the thread sets or confirms, such as shows, calls, meetings, sessions, ' +
+    'deadlines and release dates. Only include ones on or after today, ' + today + ' (America/Denver). ' +
+    'Each has "title" (short, e.g. "Call with Liberty Music PR"), "date" as YYYY-MM-DD and "time" as 24-hour HH:MM ' +
+    'in Denver time, or "" if no time is given. Leave the list empty if there are none.\n' +
     'For threads that are not relevant, return only id and relevant.\n\n' +
     'Threads (JSON):\n' + JSON.stringify(batch.map(function (b) {
       return { id: b.id, subject: b.subject, messages: b.messages };
@@ -203,7 +341,11 @@ function askGemini(key, batch, me) {
           properties: {
             id: { type: 'STRING' }, relevant: { type: 'BOOLEAN' },
             title: { type: 'STRING' }, summary: { type: 'STRING' },
-            status: { type: 'STRING', enum: ['Needs reply', 'Waiting on them', 'FYI'] }
+            status: { type: 'STRING', enum: ['Needs reply', 'Waiting on them', 'FYI'] },
+            events: {
+              type: 'ARRAY',
+              items: { type: 'OBJECT', properties: { title: { type: 'STRING' }, date: { type: 'STRING' }, time: { type: 'STRING' } }, required: ['title', 'date'] }
+            }
           },
           required: ['id', 'relevant']
         }
@@ -236,6 +378,170 @@ function askGemini(key, batch, me) {
   throw new Error('No Gemini model available: ' + lastErr);
 }
 
+// ---------- Meetings: audio in, transcript and summary out ----------
+// The page sends the recording here in 8 MB pieces; each piece goes straight on to Gemini's file upload.
+// Gemini then writes a summary, and the transcript in 15-minute parts so no single request runs too long.
+var MEET_MODELS = ['gemini-3.5-flash', 'gemini-flash-latest'];   // 3.5 Flash first: the 'latest' alias is often overloaded on the free tier
+var GEM = 'https://generativelanguage.googleapis.com';
+var SEG_SECONDS = 15 * 60;
+
+function geminiKey() {
+  var key = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
+  if (!key) throw new Error('GEMINI_API_KEY is missing from Script Properties.');
+  return key;
+}
+function meetStart(req) {
+  var id = String(req.id || ''), size = Math.floor(+req.size || 0), mime = String(req.mime || '');
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || !getDoc('meetings/' + id)) return { ok: false, error: 'That meeting no longer exists.' };
+  if (!size || size > 2e9) return { ok: false, error: 'That file is too big.' };
+  if (!/^audio\/[a-z0-9.+-]+$/.test(mime)) return { ok: false, error: 'That doesn\'t look like an audio file.' };
+  var res = UrlFetchApp.fetch(GEM + '/upload/v1beta/files', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { 'x-goog-api-key': geminiKey(), 'X-Goog-Upload-Protocol': 'resumable', 'X-Goog-Upload-Command': 'start',
+      'X-Goog-Upload-Header-Content-Length': String(size), 'X-Goog-Upload-Header-Content-Type': mime },
+    payload: JSON.stringify({ file: { display_name: clip(req.name || 'meeting', 100) } })
+  });
+  var h = lowerHeaders(res), url = h['x-goog-upload-url'];
+  if (res.getResponseCode() >= 300 || !url) return { ok: false, error: 'Gemini upload ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200) };
+  var gran = +h['x-goog-upload-chunk-granularity'] || 262144, chunk = Math.ceil(8388608 / gran) * gran;
+  CacheService.getScriptCache().put('up_' + id, JSON.stringify({ url: url, mime: mime, size: size }), 21600);
+  patchDoc('meetings/' + id, { status: 'uploading', audioName: clip(req.name || 'recording', 120), audioMime: mime, audioSize: size,
+    duration: Math.max(0, Math.round(+req.duration || 0)), error: '', summary: '', keyPoints: [], actionItems: [], transcript: '',
+    progress: 0, parts: 0, fileName: '', fileUri: '' });
+  return { ok: true, chunk: chunk };
+}
+function meetChunk(req) {
+  var id = String(req.id || ''), up = JSON.parse(CacheService.getScriptCache().get('up_' + id) || 'null');
+  if (!up) return { ok: false, error: 'The upload expired. Drop the file again.' };
+  var bytes = Utilities.base64Decode(String(req.data || ''));
+  var res = UrlFetchApp.fetch(up.url, {
+    method: 'post', muteHttpExceptions: true, contentType: up.mime,
+    headers: { 'X-Goog-Upload-Command': req.last ? 'upload, finalize' : 'upload', 'X-Goog-Upload-Offset': String(Math.floor(+req.offset || 0)) },
+    payload: Utilities.newBlob(bytes, up.mime)
+  });
+  if (res.getResponseCode() >= 300) return { ok: false, error: 'Upload ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200) };
+  if (!req.last) return { ok: true };
+  var file = (JSON.parse(res.getContentText() || '{}').file) || {};
+  if (!file.uri) return { ok: false, error: 'Gemini didn\'t return the file.' };
+  CacheService.getScriptCache().remove('up_' + id);
+  patchDoc('meetings/' + id, { status: 'processing', fileName: file.name, fileUri: file.uri, audioMime: file.mimeType || up.mime });
+  return { ok: true };
+}
+function resumeMeetings(deadline) {
+  var r = fsFetch(FS + ':runQuery', 'post', { structuredQuery: { from: [{ collectionId: 'meetings' }],
+    where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'processing' } } }, limit: 5 } }) || [];
+  r.forEach(function (row) {
+    if (!row.document || Date.now() > deadline - 90000) return;
+    processMeeting(row.document.name.split('/').pop(), deadline, false);
+  });
+}
+// Does as much as fits before the deadline. Returns { done } so the page can call again.
+function processMeeting(id, deadline, fromPage) {
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return { ok: false, error: 'Bad meeting id.' };
+  var cache = CacheService.getScriptCache();
+  if (cache.get('busy_' + id)) return { ok: true, busy: true };
+  cache.put('busy_' + id, '1', 360);
+  var path = 'meetings/' + id;
+  try {
+    var m = getDoc(path);
+    if (!m || m.status !== 'processing') return { ok: true, done: true };
+    var key = geminiKey();
+    waitActive(key, m.fileName, deadline);
+    var file = { file_data: { mime_type: m.audioMime, file_uri: m.fileUri } };
+    if (!m.summaryDone) {
+      var s = summarizeMeeting(key, file, m);
+      var patch = { summary: s.summary || '', keyPoints: s.keyPoints || [], actionItems: (s.actionItems || []).map(function (a) { return { task: a.task || '', owner: a.owner || '' }; }), summaryDone: true };
+      if (!String(m.title || '').trim() && s.title) patch.title = clip(s.title, 120);
+      patchDoc(path, patch);
+    }
+    var parts = m.duration ? Math.ceil(m.duration / SEG_SECONDS) : 1, i = +m.progress || 0, text = m.transcript || '';
+    if (!m.parts) patchDoc(path, { parts: parts });
+    for (; i < parts; i++) {
+      if (Date.now() > deadline - 75000) return { ok: true, done: false };   // out of time: the next call carries on
+      var from = i * SEG_SECONDS, to = m.duration ? Math.min(m.duration, (i + 1) * SEG_SECONDS) : 0;
+      var seg = transcribePart(key, file, from, to).trim();
+      if (seg) text += (text ? '\n' : '') + seg;
+      if (!patchDoc(path, { transcript: text.slice(0, 900000), progress: i + 1 })) return { ok: true, done: true };   // deleted meanwhile
+    }
+    patchDoc(path, { status: 'done', doneAt: Date.now() });
+    return { ok: true, done: true };
+  } catch (err) {
+    var msg = String(err && err.message || err).slice(0, 300);
+    patchDoc(path, { status: 'error', error: msg });
+    return { ok: false, error: msg };
+  } finally { cache.remove('busy_' + id); }
+}
+function waitActive(key, name, deadline) {
+  for (;;) {
+    var r = UrlFetchApp.fetch(GEM + '/v1beta/' + name, { muteHttpExceptions: true, headers: { 'x-goog-api-key': key } });
+    if (r.getResponseCode() === 404) throw new Error('The recording expired at Gemini (files are kept 48 hours). Drop it again.');
+    var st = (JSON.parse(r.getContentText() || '{}').state) || '';
+    if (st === 'ACTIVE') return;
+    if (st === 'FAILED') throw new Error('Gemini couldn\'t read that audio file.');
+    if (Date.now() > deadline - 120000) throw new Error('Gemini is still preparing the audio. Try again in a minute.');
+    Utilities.sleep(3000);
+  }
+}
+function stamp(sec) {
+  var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = Math.floor(sec % 60);
+  return (h ? h + ':' + String(m).padStart(2, '0') : String(m).padStart(2, '0')) + ':' + String(s).padStart(2, '0');
+}
+function summarizeMeeting(key, file, m) {
+  var TEAM = PropertiesService.getScriptProperties().getProperty('TEAM') || 'his manager and team';
+  var prompt = 'This is a recording of a meeting for Chasyn, the music project of Chase Nutting, a Denver DJ and multi-instrumentalist. ' +
+    'His team: ' + TEAM + '.\n' + (m.title ? 'Meeting title: ' + m.title + '\n' : '') + (m.notes ? 'Notes taken during the meeting:\n' + clip(m.notes, 4000) + '\n' : '') +
+    '\nReturn JSON with:\n- "title": a short title for the meeting, max 60 characters.\n' +
+    '- "summary": 2 to 4 plain sentences on what the meeting covered and what was decided.\n' +
+    '- "keyPoints": the main points and decisions, each one short line.\n' +
+    '- "actionItems": follow-ups, each with "task" (starting with a verb) and "owner" (the person\'s first name if clear, else "").\n' +
+    'Write plainly. No em dashes.';
+  var out = callGemini(key, { contents: [{ role: 'user', parts: [file, { text: prompt }] }], generationConfig: {
+    temperature: 0.2, responseMimeType: 'application/json',
+    responseSchema: { type: 'OBJECT', properties: {
+      title: { type: 'STRING' }, summary: { type: 'STRING' }, keyPoints: { type: 'ARRAY', items: { type: 'STRING' } },
+      actionItems: { type: 'ARRAY', items: { type: 'OBJECT', properties: { task: { type: 'STRING' }, owner: { type: 'STRING' } }, required: ['task'] } }
+    }, required: ['summary', 'keyPoints', 'actionItems'] } } });
+  try { return JSON.parse(out) || {}; } catch (e) { return { summary: out }; }
+}
+function transcribePart(key, file, from, to) {
+  var range = to ? 'Transcribe only the part of the recording from ' + stamp(from) + ' to ' + stamp(to) + '. Start right at ' + stamp(from) + ' and stop at ' + stamp(to) + '.\n'
+                 : 'Transcribe the whole recording.\n';
+  var prompt = range + 'Put each speaker turn on its own line as "[' + (to > 3600 ? 'H:MM:SS' : 'MM:SS') + '] Name: words", with the time measured from the start of the recording. ' +
+    'Use people\'s names when they are said or obvious, otherwise Speaker 1, Speaker 2 and so on. Write what was said, lightly cleaned of filler words. ' +
+    'Plain text only. If nobody speaks in that part, return nothing.';
+  return callGemini(key, { contents: [{ role: 'user', parts: [file, { text: prompt }] }], generationConfig: { temperature: 0, maxOutputTokens: 32000 } });
+}
+function callGemini(key, body) {
+  body.generationConfig.thinkingConfig = { thinkingLevel: 'low' };
+  var lastErr = '';
+  for (var i = 0; i < MEET_MODELS.length; i++) {
+    var res, code;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      res = UrlFetchApp.fetch(GEM + '/v1beta/models/' + MEET_MODELS[i] + ':generateContent', {
+        method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+        headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body)
+      });
+      code = res.getResponseCode();
+      if (code !== 429 && code < 500) break;
+      Utilities.sleep(5000);
+    }
+    if (code === 429 || code >= 500) { lastErr = MEET_MODELS[i] + ' busy (' + code + ')'; continue; }
+    if (code === 404) { lastErr = MEET_MODELS[i] + ' not found'; continue; }
+    if (code === 400 && /thinking/i.test(res.getContentText()) && body.generationConfig.thinkingConfig) {
+      delete body.generationConfig.thinkingConfig; i--; continue;
+    }
+    if (code >= 300) throw new Error('Gemini ' + code + ': ' + res.getContentText().slice(0, 250));
+    var c = (JSON.parse(res.getContentText()).candidates || [])[0];
+    return ((c && c.content && c.content.parts) || []).map(function (p) { return p.thought ? '' : (p.text || ''); }).join('');
+  }
+  throw new Error('No Gemini model available: ' + lastErr);
+}
+function lowerHeaders(res) {
+  var h = res.getAllHeaders(), o = {};
+  Object.keys(h).forEach(function (k) { o[k.toLowerCase()] = h[k]; });
+  return o;
+}
+
 // ---------- Firestore (runs as you, the project owner) ----------
 function fsFetch(url, method, payload) {
   var opts = {
@@ -254,6 +560,10 @@ function toValue(v) {
   if (Array.isArray(v)) return { arrayValue: { values: v.map(toValue) } };
   if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
   if (typeof v === 'boolean') return { booleanValue: v };
+  if (v && typeof v === 'object') {
+    var fields = {}; Object.keys(v).forEach(function (k) { fields[k] = toValue(v[k]); });
+    return { mapValue: { fields: fields } };
+  }
   return { stringValue: String(v) };
 }
 function writeDoc(path, obj) {
@@ -262,6 +572,24 @@ function writeDoc(path, obj) {
   fsFetch(FS + '/' + path, 'patch', { fields: fields });
 }
 function deleteDoc(path) { fsFetch(FS + '/' + path, 'delete'); }
+function fromValue(v) {
+  if ('stringValue' in v) return v.stringValue;
+  if ('integerValue' in v) return +v.integerValue;
+  if ('doubleValue' in v) return v.doubleValue;
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('arrayValue' in v) return (v.arrayValue.values || []).map(fromValue);
+  if ('mapValue' in v) { var o = {}; Object.keys(v.mapValue.fields || {}).forEach(function (k) { o[k] = fromValue(v.mapValue.fields[k]); }); return o; }
+  return null;
+}
+function getDoc(path) {
+  var d = fsFetch(FS + '/' + path, 'get'); if (!d) return null;
+  var o = {}; Object.keys(d.fields || {}).forEach(function (k) { o[k] = fromValue(d.fields[k]); }); return o;
+}
+// Changes only the named fields, and only if the document still exists. Returns false if it was deleted.
+function patchDoc(path, obj) {
+  var fields = {}, mask = Object.keys(obj).map(function (k) { fields[k] = toValue(obj[k]); return 'updateMask.fieldPaths=' + k; }).join('&');
+  return !!fsFetch(FS + '/' + path + '?currentDocument.exists=true&' + mask, 'patch', { fields: fields });
+}
 function listDocIds(col) {
   var ids = [], token = '';
   do {
@@ -273,3 +601,34 @@ function listDocIds(col) {
 }
 
 function clip(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+
+// Publishes the Firestore security rules below (the Firebase console's Publish button has been unreliable).
+// To change rules: edit RULES, then run publishRules.
+function publishRules() {
+  var RULES = "rules_version = '2';\n\n// Chasyn To-Do security rules.\n// Paste this into Firebase console > Firestore Database > Rules, then Publish.\n//\n// - Anyone with the link can READ tasks (the TV board needs this, no login).\n// - Only signed-in Google accounts listed in config/editors can CHANGE tasks.\n//   Add or remove team members in Firestore > config > editors > emails.\nservice cloud.firestore {\n  match /databases/{database}/documents {\n\n    function isEditor() {\n      return request.auth != null\n        && request.auth.token.email_verified == true\n        && request.auth.token.email.lower() in\n           get(/databases/$(database)/documents/config/editors).data.emails;\n    }\n\n    function validTask(d) {\n      return d.keys().hasOnly(['title', 'done', 'order', 'notes', 'createdAt', 'doneAt', 'priority', 'assignee'])\n        && d.title is string && d.title.size() > 0 && d.title.size() <= 300\n        && d.done is bool\n        && d.order is number\n        && (!('notes' in d) || (d.notes is string && d.notes.size() <= 5000))\n        && (!('priority' in d) || d.priority == 'urgent')\n        && (!('assignee' in d) || d.assignee in ['Becca', 'Sam', 'Carson', 'Chase']);\n    }\n\n    match /tasks/{taskId} {\n      allow read: if true;\n      allow create, update: if isEditor() && validTask(request.resource.data);\n      allow delete: if isEditor();\n    }\n\n    // Email cards: team only. Only the Email Sync script (running as the\n    // project owner) writes them, so nobody can change them from the page.\n    match /emails/{threadId} {\n      allow read: if isEditor();\n      allow write: if false;\n    }\n    match /emailsMeta/{doc} {\n      allow read: if isEditor();\n      allow write: if false;\n    }\n    // Emails the team hid with the X button (they return when a newer message arrives).\n    match /emailsHidden/{threadId} {\n      allow read, delete: if isEditor();\n      allow create, update: if isEditor()\n        && request.resource.data.keys().hasOnly(['lastDate', 'hiddenAt'])\n        && request.resource.data.lastDate is number;\n    }\n    // The team's own name, place and flag for each conversation (the AI never touches these).\n    match /emailsPrefs/{threadId} {\n      allow read, delete: if isEditor();\n      allow create, update: if isEditor()\n        && request.resource.data.keys().hasOnly(['title', 'order', 'flag', 'updatedAt'])\n        && (!('title' in request.resource.data) || (request.resource.data.title is string && request.resource.data.title.size() <= 80))\n        && (!('order' in request.resource.data) || request.resource.data.order is number)\n        && (!('flag' in request.resource.data) || request.resource.data.flag is bool);\n    }\n\n    // Calendar tab: copied from Google Calendar by the Email Sync script. Team only, read-only.\n    match /events/{eventId} {\n      allow read: if isEditor();\n      allow write: if false;\n    }\n\n    // Roadmap tab: milestones on the year's road. Team only.\n    match /roadmap/{itemId} {\n      allow read, delete: if isEditor();\n      allow create, update: if isEditor()\n        && request.resource.data.keys().hasOnly(['title', 'date', 'notes', 'createdAt', 'updatedAt'])\n        && request.resource.data.title is string\n        && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 120\n        && request.resource.data.date is string && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')\n        && (!('notes' in request.resource.data) || (request.resource.data.notes is string && request.resource.data.notes.size() <= 1000));\n    }\n\n    // Meetings tab: title, date, time and notes from the team. The email-sync script (runs as the\n    // project owner) adds the audio status, summary and transcript.\n    match /meetings/{meetId} {\n      allow read, delete: if isEditor();\n      allow create: if isEditor()\n        && request.resource.data.keys().hasOnly(['title', 'date', 'time', 'notes', 'createdAt', 'updatedAt'])\n        && validMeeting(request.resource.data);\n      allow update: if isEditor()\n        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'date', 'time', 'notes', 'updatedAt'])\n        && validMeeting(request.resource.data);\n    }\n    function validMeeting(d) {\n      return d.title is string && d.title.size() <= 120\n        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')\n        && (!('time' in d) || (d.time is string && d.time.matches('^([0-9]{2}:[0-9]{2})?$')))\n        && (!('notes' in d) || (d.notes is string && d.notes.size() <= 20000));\n    }\n\n    // Music tab: songs and their stage (0 Idea ... 6 DONE). Team only.\n    match /songs/{songId} {\n      allow read, delete: if isEditor();\n      allow create, update: if isEditor()\n        && request.resource.data.keys().hasOnly(['title', 'stage', 'order', 'createdAt', 'updatedAt', 'notes', 'todos'])\n        && request.resource.data.title is string\n        && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 120\n        && request.resource.data.stage is int\n        && request.resource.data.stage >= 0 && request.resource.data.stage <= 6\n        && request.resource.data.order is number\n        && (!('notes' in request.resource.data) || (request.resource.data.notes is string && request.resource.data.notes.size() <= 5000))\n        && (!('todos' in request.resource.data) || (request.resource.data.todos is list && request.resource.data.todos.size() <= 50));\n    }\n\n    // Music tab: uploaded song versions (the audio lives in Firebase Storage under songs/).\n    match /songFiles/{fileId} {\n      allow read, delete: if isEditor();\n      allow create: if isEditor()\n        && request.resource.data.keys().hasOnly(['songId', 'v', 'name', 'path', 'url', 'size', 'duration', 'peaks', 'createdAt', 'by'])\n        && request.resource.data.songId is string\n        && request.resource.data.v is int && request.resource.data.v > 0\n        && request.resource.data.path is string && request.resource.data.path.matches('^songs/.+')\n        && request.resource.data.url is string && request.resource.data.url.matches('^https://firebasestorage[.]googleapis[.]com/.+')\n        && request.resource.data.peaks is list && request.resource.data.peaks.size() <= 400;\n    }\n\n    // Header photo carousel: small photos the team uploads (files live in Storage under photos/).\n    match /headerPhotos/{photoId} {\n      allow read, delete: if isEditor();\n      allow create: if isEditor()\n        && request.resource.data.keys().hasOnly(['path', 'url', 'w', 'h', 'createdAt', 'by'])\n        && request.resource.data.path is string && request.resource.data.path.matches('^photos/.+')\n        && request.resource.data.url is string && request.resource.data.url.matches('^https://firebasestorage[.]googleapis[.]com/.+');\n    }\n\n    // The team list itself is private; only the rules above read it.\n    match /config/{doc} {\n      allow read, write: if false;\n    }\n  }\n}\n";
+  var api = 'https://firebaserules.googleapis.com/v1/projects/' + PROJECT_ID;
+  var opts = function (method, body) { return { method: method, muteHttpExceptions: true, contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'X-Goog-User-Project': PROJECT_ID }, payload: JSON.stringify(body) }; };
+  var r = UrlFetchApp.fetch(api + '/rulesets', opts('post', { source: { files: [{ name: 'firestore.rules', content: RULES }] } }));
+  if (r.getResponseCode() >= 300) throw new Error('Ruleset ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 500));
+  var name = JSON.parse(r.getContentText()).name;
+  var rel = UrlFetchApp.fetch(api + '/releases/cloud.firestore', opts('patch', { release: { name: 'projects/' + PROJECT_ID + '/releases/cloud.firestore', rulesetName: name } }));
+  if (rel.getResponseCode() >= 300) throw new Error('Release ' + rel.getResponseCode() + ': ' + rel.getContentText().slice(0, 500));
+  Logger.log('Published rules: ' + name);
+}
+
+// Publishes the Storage rules for song files (run once after Storage is turned on, and after edits).
+function publishStorageRules() {
+  var RULES = "rules_version = '2';\n\n// Song files for the Music tab. Only the team (config/editors in Firestore) can read or change them.\nservice firebase.storage {\n  match /b/{bucket}/o {\n    function isEditor() {\n      return request.auth != null\n        && request.auth.token.email_verified == true\n        && request.auth.token.email.lower() in\n           firestore.get(/databases/(default)/documents/config/editors).data.emails;\n    }\n    match /photos/{file} {\n      allow read, delete: if isEditor();\n      allow create: if isEditor()\n        && request.resource.size < 2 * 1024 * 1024\n        && request.resource.contentType.matches('image/.*');\n    }\n    match /songs/{songId}/{file} {\n      allow read, delete: if isEditor();\n      allow create: if isEditor()\n        && request.resource.size < 300 * 1024 * 1024\n        && request.resource.contentType.matches('audio/.*');\n    }\n  }\n}\n";
+  var bucket = PROJECT_ID + '.firebasestorage.app';
+  var api = 'https://firebaserules.googleapis.com/v1/projects/' + PROJECT_ID;
+  var opts = function (method, body) { return { method: method, muteHttpExceptions: true, contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'X-Goog-User-Project': PROJECT_ID }, payload: JSON.stringify(body) }; };
+  var r = UrlFetchApp.fetch(api + '/rulesets', opts('post', { source: { files: [{ name: 'storage.rules', content: RULES }] } }));
+  if (r.getResponseCode() >= 300) throw new Error('Ruleset ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 500));
+  var name = JSON.parse(r.getContentText()).name, rel = 'projects/' + PROJECT_ID + '/releases/firebase.storage/' + bucket;
+  var res = UrlFetchApp.fetch(api + '/releases/firebase.storage/' + bucket, opts('patch', { release: { name: rel, rulesetName: name } }));
+  if (res.getResponseCode() === 404) res = UrlFetchApp.fetch(api + '/releases', opts('post', { name: rel, rulesetName: name }));
+  if (res.getResponseCode() >= 300) throw new Error('Release ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 500));
+  Logger.log('Published storage rules: ' + name);
+}
