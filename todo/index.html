@@ -646,6 +646,13 @@ a.ev:hover { background: var(--bg); }
 .vl-fs svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .vl-player.playing .vl-fs { bottom: auto; top: 8px; }
 .vl-player.busy::after { content: "Uploading thumbnail…"; position: absolute; inset: auto 0 0 0; padding: 6px; font-size: 12px; text-align: center; color: #fff; background: rgba(0,0,0,.6); }
+.vl-ed { position: relative; flex: none; display: inline-flex; align-items: center; gap: 5px; height: 26px; margin-top: 3px; padding: 0 10px; border-radius: 7px; font: 500 12px var(--body); color: var(--muted); border: 1px dashed var(--line); cursor: pointer; white-space: nowrap; }
+.vl-ed:hover { border-color: var(--muted); color: var(--ink); }
+.vl-ed.set { border: 1px solid transparent; color: #fff; background: var(--pc, var(--accent)); }
+.vl-ed.set.other { background: var(--accent-soft); color: var(--accent); }
+.vl-ed small { font: 500 9.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; opacity: .8; }
+.vl-ed select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+.vl-ed-new { flex: none; width: 130px; margin-top: 3px; font: 13px var(--body); color: var(--ink); background: var(--bg); border: 1px solid var(--accent); border-radius: 7px; padding: 3px 8px; outline: none; }
 .vl-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .vl-btn { display: inline-flex; align-items: center; gap: 6px; font: 600 12px var(--body); color: var(--accent); background: none; border: 1px dashed var(--line); border-radius: 999px; padding: 5px 12px; cursor: pointer; transition: border-color .15s, background .15s; }
 .vl-btn:hover { border-color: var(--accent); background: var(--accent-soft); }
@@ -2414,7 +2421,31 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     if (/\.(mp4|m4v|mov|webm)(\?|#|$)/i.test(link)) return { kind: "video", name: "Video file", src: link };
     return { kind: "none", name: "Link" };
   }
-  function vlKey(v) { return JSON.stringify([v.link || "", v.thumb || "", v.stage === "uploaded", canEdit, vlConfirm === v.id, vlLinkOpen === v.id, !!vlBusy[v.id], vlMsg[v.id] || ""]); }
+  function vlKey(v) { return JSON.stringify([v.link || "", v.thumb || "", v.stage === "uploaded", canEdit, vlConfirm === v.id, vlLinkOpen === v.id, !!vlBusy[v.id], vlMsg[v.id] || "", vlEdAdding === v.id]); }
+  // who's editing each vlog: a little dropdown of editor names, plus "Add editor…" to type a new one
+  var VL_EDITORS = ["Ryan"], vlEdAdding = null;
+  function vlEditors() {
+    var seen = {}, out = [];
+    VL_EDITORS.concat((vlogs || []).map(function (x) { return x.editor; })).forEach(function (n) {
+      n = String(n || "").trim(); if (n && !seen[n.toLowerCase()]) { seen[n.toLowerCase()] = 1; out.push(n); }
+    });
+    return out;
+  }
+  function paintEditor(card, v) {
+    var ed = card.querySelector(".vl-ed"); if (!ed) return;
+    var who = String(v.editor || "").trim(), col = TEAM_COLOR[who];
+    ed.classList.toggle("set", !!who); ed.classList.toggle("other", !!who && !col);
+    if (col) ed.style.setProperty("--pc", col); else ed.style.removeProperty("--pc");
+    ed.querySelector("span").innerHTML = who ? "<small>Editor</small> " : "+ Editor";
+    if (who) ed.querySelector("span").appendChild(document.createTextNode(who));
+    var sel = ed.querySelector("select"), opts = [["", "No editor"]].concat(vlEditors().map(function (n) { return [n, n]; }), [["__add", "+ Add editor…"]]);
+    var sig = JSON.stringify(opts) + who;
+    if (sel.dataset.sig !== sig) {
+      sel.dataset.sig = sig; sel.innerHTML = "";
+      opts.forEach(function (o) { var op = document.createElement("option"); op.value = o[0]; op.textContent = o[1]; sel.appendChild(op); });
+      sel.value = who;
+    }
+  }
   function vlogCard(v) {
     var card = document.createElement("div");
     card.className = "song vlog"; card.dataset.id = v.id;
@@ -2426,6 +2457,15 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     }
     var t = document.createElement("textarea"); t.className = "song-title"; t.rows = 1; t.maxLength = 120; t.value = v.title || ""; t.setAttribute("aria-label", "Vlog title"); t.readOnly = !canEdit;
     top.appendChild(t);
+    if (vlEdAdding === v.id && canEdit) {
+      var ni = document.createElement("input"); ni.className = "vl-ed-new"; ni.maxLength = 40; ni.placeholder = "Editor's name"; ni.setAttribute("aria-label", "New editor's name");
+      top.appendChild(ni);
+    } else if (canEdit || v.editor) {
+      var ed = document.createElement("label"); ed.className = "vl-ed"; ed.title = "Who's editing this vlog";
+      ed.innerHTML = '<span></span>' + (canEdit ? '<select aria-label="Editor"></select>' : '');
+      if (!canEdit) ed.appendChild(document.createElement("select")).hidden = true;
+      top.appendChild(ed);
+    }
     if (canEdit) {
       if (vlConfirm === v.id) {
         var cf = document.createElement("div"); cf.className = "song-confirm";
@@ -2520,7 +2560,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
       }
       var t = node.el.querySelector(".song-title"); if (document.activeElement !== t && t.value !== (v.title || "")) { t.value = v.title || ""; grow(t); }
       var nt = node.el.querySelector(".vl-notes"); if (document.activeElement !== nt && nt.value !== (v.notes || "")) { nt.value = v.notes || ""; growNotes(nt); }
-      paintVlog(node.el, v);
+      paintVlog(node.el, v); paintEditor(node.el, v);
       if (box.children[i] !== node.el) box.insertBefore(node.el, box.children[i] || null);
       keep[v.id] = true;
     });
@@ -2539,7 +2579,8 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     var input = $("new-vlog"), t = input.value.trim();
     if (!t || !vlogOK) return;
     var min = (vlogs || []).reduce(function (m, x) { return Math.min(m, x.order || 0); }, 0);
-    var data = { title: t, stage: "footage", revs: 1, order: min - 1000, createdAt: Date.now(), updatedAt: Date.now() };
+    var eds = vlEditors(), data = { title: t, stage: "footage", revs: 1, order: min - 1000, createdAt: Date.now(), updatedAt: Date.now() };
+    if (eds.length === 1) data.editor = eds[0];   // only one editor on the team: they get it by default
     var ref = vlCol().doc();
     vlogs = (vlogs || []).concat([Object.assign({ id: ref.id }, data)]); renderVlogs();
     ref.set(data).catch(denied);
@@ -2617,6 +2658,16 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
       if (vlQueued) { vlQueued = false; renderVlogs(); }
       return;
     }
+    if (e.target.closest(".vl-ed") && e.target.tagName === "SELECT") {
+      var val = e.target.value;
+      if (val === "__add") {
+        vlEdAdding = id; vlRefresh(id);
+        var ni = vlNodes[id] && vlNodes[id].el.querySelector(".vl-ed-new"); if (ni) ni.focus();
+        return;
+      }
+      saveVlog(id, { editor: val }); paintEditor(card, findVlog(id));
+      return;
+    }
     if (e.target.classList.contains("vl-file")) {
       var file = e.target.files && e.target.files[0]; if (!file) return;
       var st; try { st = firebase.storage(); } catch (x) { vlMsg[id] = "Thumbnail storage isn't available."; vlRefresh(id); return; }
@@ -2650,10 +2701,23 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
   window.addEventListener("resize", function () { if (vlogOK) (vlogs || []).forEach(function (v) { if (vlNodes[v.id]) paintVlog(vlNodes[v.id].el, v); }); });
   vlBox.addEventListener("pointerdown", function (e) { if (e.target.classList.contains("stage-range")) vlDrag = true; });
   document.addEventListener("pointerup", function () { if (vlDrag) { vlDrag = false; if (vlQueued) { vlQueued = false; setTimeout(renderVlogs, 50); } } });
-  vlBox.addEventListener("keydown", function (e) { if (e.target.classList.contains("song-title") && e.key === "Enter") { e.preventDefault(); e.target.blur(); } });
+  vlBox.addEventListener("keydown", function (e) {
+    if (e.target.classList.contains("song-title") && e.key === "Enter") { e.preventDefault(); e.target.blur(); }
+    if (e.target.classList.contains("vl-ed-new")) {
+      if (e.key === "Enter") { e.preventDefault(); e.target.blur(); }
+      if (e.key === "Escape") { e.target.value = ""; e.target.blur(); }
+    }
+  });
   vlBox.addEventListener("focusout", function (e) {
     var card = e.target.closest(".vlog"); if (!card) return;
     var id = card.dataset.id, v = findVlog(id); if (!v) return;
+    if (e.target.classList.contains("vl-ed-new")) {
+      var name = e.target.value.replace(/\s+/g, " ").trim().slice(0, 40);
+      vlEdAdding = null;
+      if (name) { var known = vlEditors().filter(function (n) { return n.toLowerCase() === name.toLowerCase(); })[0]; saveVlog(id, { editor: known || name }); }
+      vlRefresh(id);
+      return;
+    }
     if (e.target.classList.contains("song-title")) {
       var t = e.target.value.replace(/\s*\n\s*/g, " ").trim();
       if (!t) { e.target.value = v.title; grow(e.target); return; }
