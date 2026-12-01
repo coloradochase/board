@@ -84,14 +84,16 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['title', 'date', 'time', 'notes', 'createdAt', 'updatedAt'])
         && validMeeting(request.resource.data);
       allow update: if isEditor()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'date', 'time', 'notes', 'updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'date', 'time', 'notes', 'updatedAt', 'audioUrl', 'audioPath'])
         && validMeeting(request.resource.data);
     }
     function validMeeting(d) {
       return d.title is string && d.title.size() <= 120
         && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && (!('time' in d) || (d.time is string && d.time.matches('^([0-9]{2}:[0-9]{2})?$')))
-        && (!('notes' in d) || (d.notes is string && d.notes.size() <= 20000));
+        && (!('notes' in d) || (d.notes is string && d.notes.size() <= 20000))
+        && (!('audioUrl' in d) || (d.audioUrl is string && d.audioUrl.matches('^https://firebasestorage[.]googleapis[.]com/.+')))
+        && (!('audioPath' in d) || (d.audioPath is string && d.audioPath.matches('^meetings/.+')));
     }
 
     // Music tab: songs and their stage (0 Idea ... 6 DONE). Team only.
