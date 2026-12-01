@@ -497,6 +497,12 @@ body:not([data-tab="meetings"]) .meet { display: none; }
 .meet-chip.err { color: var(--danger); border-color: var(--danger); }
 .meet-chip:empty { display: none; }
 .meet-del { flex: none; margin-top: 2px; }
+/* who was in the meeting: name pills top right, team members in their own colors */
+.meet-ppl { flex: 0 1 auto; max-width: 46%; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; margin-top: 7px; }
+.meet-ppl:empty { display: none; }
+.meet-ppl span { font: 500 11.5px/1 var(--body); padding: 4px 9px; border-radius: 7px; border: 1px solid var(--line); color: var(--muted); background: var(--sheet); white-space: nowrap; }
+.meet-ppl span.tm { color: #fff; border-color: transparent; background: var(--pc); }
+@media (max-width: 700px) { .meet-h { flex-wrap: wrap; } .meet-ppl { order: 5; max-width: none; width: 100%; justify-content: flex-start; padding-left: 38px; margin-top: 2px; } }
 .meet-body { display: none; flex-direction: column; gap: 12px; padding: 4px 16px 16px 46px; }
 .meet-card.open .meet-body { display: flex; }
 .meet-peek { padding: 0 16px 12px 52px; color: var(--muted); font-size: 13.5px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -3146,6 +3152,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
       '<div class="meet-h"><button class="meet-tog" type="button" aria-label="Show details">' + CHEV + '</button>' +
       '<div class="meet-hmain"><input class="meet-title" type="text" maxlength="120" placeholder="Untitled meeting" aria-label="Meeting title">' +
       '<div class="meet-when"><input class="meet-date" type="date" aria-label="Date"><input class="meet-time" type="time" aria-label="Time"><span class="meet-chip"></span></div></div>' +
+      '<div class="meet-ppl" aria-label="People in this meeting"></div>' +
       '<button class="icon-btn meet-del" type="button" aria-label="Delete meeting">' + TRASH + '</button></div>' +
       '<div class="meet-peek"></div>' +
       '<div class="meet-body"><div class="meet-confirm" hidden>Delete this meeting and its summary? <button type="button" class="yes">Delete</button><button type="button" class="meet-btn no">Keep</button></div>' +
@@ -3156,6 +3163,20 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
       '<div class="meet-sum"></div>' +
       '<details class="meet-tx" hidden><summary>Transcript</summary><div class="meet-tx-body"></div></details></div>';
     return el;
+  }
+  // team members get their own color; everyone else a plain outline
+  var TEAM_COLOR = { Chase: "#d9692b", Becca: "#b84f92", Sam: "#2f80c9", Carson: "#2e9a68" };
+  var TEAM_ALIAS = { chase: "Chase", chasyn: "Chase", becca: "Becca", rebecca: "Becca", sam: "Sam", samuel: "Sam", carson: "Carson" };
+  function meetPeople(m) {
+    var seen = {}, team = [], rest = [];
+    (m.people || []).forEach(function (n) {
+      n = String(n || "").trim(); if (!n) return;
+      var t = TEAM_ALIAS[n.split(/\s+/)[0].toLowerCase()];
+      var key = (t || n).toLowerCase(); if (seen[key]) return; seen[key] = 1;
+      if (t) team.push({ name: t, team: true }); else rest.push({ name: n, team: false });
+    });
+    team.sort(function (a, b) { return PEOPLE.indexOf(a.name) - PEOPLE.indexOf(b.name); });
+    return team.concat(rest);
   }
   var notesShut = {}; try { notesShut = JSON.parse(localStorage.getItem("meet-notes-shut") || "{}") || {}; } catch (e) {}
   function setVal(el, v) { if (document.activeElement !== el && el.value !== v) el.value = v; }
@@ -3172,6 +3193,15 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     q(".meet-ntog").setAttribute("aria-expanded", nShut ? "false" : "true");
     q(".meet-nhint").textContent = nLines ? "· " + nLines + (nLines === 1 ? " line" : " lines") : "· empty";
     q(".meet-notes").tabIndex = nShut ? -1 : 0;
+    var ppl = meetPeople(m), pk = JSON.stringify(ppl);
+    if (q(".meet-ppl").dataset.k !== pk) {
+      q(".meet-ppl").dataset.k = pk; q(".meet-ppl").innerHTML = "";
+      ppl.forEach(function (p) {
+        var sp = document.createElement("span"); sp.textContent = p.name;
+        if (p.team) { sp.className = "tm"; sp.style.setProperty("--pc", TEAM_COLOR[p.name]); }
+        q(".meet-ppl").appendChild(sp);
+      });
+    }
     var chip = meetChip(m); q(".meet-chip").textContent = chip[0]; q(".meet-chip").className = "meet-chip " + chip[1];
     q(".meet-peek").textContent = m.summary || (m.notes || "").split("\n")[0] || "";
     // status line

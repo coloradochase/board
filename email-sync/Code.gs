@@ -520,7 +520,7 @@ function processMeeting(id, deadline, fromPage) {
     var file = { file_data: { mime_type: m.audioMime, file_uri: m.fileUri } };
     if (!m.summaryDone) {
       var s = summarizeMeeting(key, file, m);
-      var patch = { summary: s.summary || '', keyPoints: s.keyPoints || [], actionItems: (s.actionItems || []).map(function (a) { return { task: a.task || '', owner: a.owner || '' }; }), summaryDone: true };
+      var patch = { summary: s.summary || '', keyPoints: s.keyPoints || [], actionItems: (s.actionItems || []).map(function (a) { return { task: a.task || '', owner: a.owner || '' }; }), people: cleanPeople(s.people), summaryDone: true };
       if (!String(m.title || '').trim() && s.title) patch.title = clip(s.title, 120);
       patchDoc(path, patch);
     }
@@ -564,15 +564,43 @@ function summarizeMeeting(key, file, m) {
     '- "summary": 2 to 4 plain sentences on what the meeting covered and what was decided.\n' +
     '- "keyPoints": the main points and decisions, each one short line.\n' +
     '- "actionItems": follow-ups, each with "task" (starting with a verb) and "owner" (the person\'s first name if clear, else "").\n' +
+    '- "people": everyone who took part in the meeting, as the name they go by (first name, plus last name only if two people share a first name). ' +
+    'Use names that are said in the recording or notes. Leave out anyone you can only call "Speaker 1" and the like.\n' +
     'Write plainly. No em dashes.';
   var out = callGemini(key, { contents: [{ role: 'user', parts: [file, { text: prompt }] }], generationConfig: {
     temperature: 0.2, responseMimeType: 'application/json',
     responseSchema: { type: 'OBJECT', properties: {
-      title: { type: 'STRING' }, summary: { type: 'STRING' }, keyPoints: { type: 'ARRAY', items: { type: 'STRING' } },
+      title: { type: 'STRING' }, summary: { type: 'STRING' }, keyPoints: { type: 'ARRAY', items: { type: 'STRING' } }, people: { type: 'ARRAY', items: { type: 'STRING' } },
       actionItems: { type: 'ARRAY', items: { type: 'OBJECT', properties: { task: { type: 'STRING' }, owner: { type: 'STRING' } }, required: ['task'] } }
     }, required: ['summary', 'keyPoints', 'actionItems'] } } });
   try { return JSON.parse(out) || {}; } catch (e) { return { summary: out }; }
 }
+function cleanPeople(list) {
+  var seen = {};
+  return (list || []).map(function (n) { return clip(String(n || '').replace(/\s+/g, ' ').trim(), 40); }).filter(function (n) {
+    var k = n.toLowerCase();
+    if (!n || /^(speaker|unknown|person)\b/i.test(n) || seen[k]) return false;
+    seen[k] = true; return true;
+  }).slice(0, 12);
+}
+
+// One-time catch-up: adds the "people" names to meetings summarized before that existed. Run from the editor.
+function meetingPeople() {
+  var key = geminiKey();
+  listDocs('meetings', ['status', 'people', 'transcript', 'notes', 'title']).forEach(function (m) {
+    if (m.people || !(m.transcript || m.notes)) return;
+    var out = callGemini(key, { contents: [{ role: 'user', parts: [{ text:
+      'Here is a meeting for Chasyn, the music project of Chase Nutting. ' + (m.title ? 'Title: ' + m.title + '\n' : '') +
+      (m.notes ? 'Notes:\n' + clip(m.notes, 4000) + '\n' : '') + (m.transcript ? 'Transcript:\n' + clip(m.transcript, 60000) + '\n' : '') +
+      'List everyone who took part, as the name they go by (first name, plus last name only if two people share a first name). ' +
+      'Use names that are said. Leave out anyone only called "Speaker 1" and the like. Return a JSON array of strings.' }] }],
+      generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: { type: 'ARRAY', items: { type: 'STRING' } } } });
+    var names = []; try { names = JSON.parse(out) || []; } catch (e) {}
+    patchDoc('meetings/' + m.id, { people: cleanPeople(names) });
+    Logger.log((m.title || m.id) + ': ' + cleanPeople(names).join(', '));
+  });
+}
+
 function transcribePart(key, file, from, to) {
   var range = to ? 'Transcribe only the part of the recording from ' + stamp(from) + ' to ' + stamp(to) + '. Start right at ' + stamp(from) + ' and stop at ' + stamp(to) + '.\n'
                  : 'Transcribe the whole recording.\n';
