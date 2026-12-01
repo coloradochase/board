@@ -690,7 +690,7 @@ a.ev:hover { background: var(--bg); }
 .st-boxes.bot .st-box { bottom: auto; top: 14px; transform-origin: 50% 0; }
 .st-box.solo { font-size: 14px; padding: 9px 11px; }
 .st-box b { flex: none; font: 600 9px/1 var(--mono); color: var(--sheet); background: var(--accent); border-radius: 4px; padding: 3px 4px; margin-top: 1px; }
-.st-box span { min-width: 0; overflow-wrap: break-word; hyphens: auto; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.st-box span { min-width: 0; overflow: hidden; overflow-wrap: break-word; hyphens: auto; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .st-box:hover { transform: scale(1.35); z-index: 6; border-color: var(--accent); box-shadow: 0 10px 28px rgba(0,0,0,.35); }
 .st-box:hover span { -webkit-line-clamp: 12; }
 .st-box.hl { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
@@ -703,6 +703,17 @@ a.ev:hover { background: var(--bg); }
 .st-track.hovering .st-ghost { opacity: 1; transform: none; }
 .st-track.typing { cursor: default; }
 .vl-story.typing .st-boxes.top { min-height: 46px; }
+/* folded storyline: just the line and tiny boxes; hovering a box blows it up to read */
+.st-tog { display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; padding: 2px 6px 2px 2px; margin-left: -2px; border-radius: 6px; cursor: pointer; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; }
+.st-tog:hover { color: var(--ink); background: var(--bg); }
+.st-tog svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transform: rotate(90deg); transition: transform .18s ease; }
+.vl-story.collapsed .st-tog svg { transform: none; }
+.vl-story.collapsed .st-list, .vl-story.collapsed .st-hint { display: none; }
+.vl-story.collapsed .st-box { font-size: 8.5px; line-height: 1.25; padding: 3px 5px; gap: 3px; border-radius: 5px; }
+.vl-story.collapsed .st-box b { font-size: 7px; padding: 2px 3px; border-radius: 3px; }
+.vl-story.collapsed .st-box span { -webkit-line-clamp: 1; }
+.vl-story.collapsed .st-box:hover { transform: scale(1.75); }
+.vl-story.collapsed .st-box:hover span { -webkit-line-clamp: 12; }
 .st-track.typing .st-ghost { display: none; }
 @media (hover: none) { .st-track { cursor: default; } .st-ghost { display: none; } }
 .st-track::before { content: ""; position: absolute; left: 0; right: 0; top: 13px; height: 2px; border-radius: 1px; background: var(--line); }
@@ -2806,6 +2817,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     if (e.target.classList.contains("vl-notes") && vlNoteT[id]) { clearTimeout(vlNoteT[id]); delete vlNoteT[id]; if (e.target.value !== (v.notes || "")) saveVlog(id, { notes: e.target.value }); }
   });
   // ---------- vlog storyline: click the line to add a point, boxes above, a list below to reorder ----------
+  var storyShut = {}; try { storyShut = JSON.parse(localStorage.getItem("vlog-story-shut") || "{}") || {}; } catch (e) {}
   var storyPick = {}, storyRO = window.ResizeObserver ? new ResizeObserver(function (es) { es.forEach(function (e) { var c = e.target.closest(".vlog"), v = c && findVlog(c.dataset.id); if (v) layoutStory(c, v); }); }) : null;
   var ST_UP = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 7.5 6 4l3.5 3.5"/></svg>', ST_DN = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>';
   function storyOf(v) {
@@ -2813,7 +2825,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
   }
   function storyEl() {
     var w = document.createElement("div"); w.className = "vl-story";
-    w.innerHTML = '<div class="sx-lab"><span>Storyline</span><span class="st-n"></span></div>' +
+    w.innerHTML = '<div class="sx-lab"><button type="button" class="st-tog" aria-expanded="true" aria-label="Show or hide the storyline list">' + CHEV + 'Storyline</button><span class="st-n"></span></div>' +
       '<div class="st-grid"><span class="st-end" style="grid-column:1">Start</span><div class="st-col"><svg class="st-svg" aria-hidden="true"></svg><div class="st-boxes top"></div><div class="st-track" title="Click the line to add a point"></div><div class="st-boxes bot"></div></div><span class="st-end" style="grid-column:3">End</span></div>' +
       '<div class="st-hint"></div><ol class="st-list"></ol>';
     if (storyRO) storyRO.observe(w.querySelector(".st-col"));
@@ -2822,6 +2834,8 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
   function paintStory(card, v, moved) {
     var w = card.querySelector(".vl-story"); if (!w) return;
     var st = storyOf(v), boxes = w.querySelector(".st-boxes.top"), track = w.querySelector(".st-track"), list = w.querySelector(".st-list");
+    var shut = !!storyShut[v.id];
+    w.classList.toggle("collapsed", shut); w.querySelector(".st-tog").setAttribute("aria-expanded", shut ? "false" : "true");
     w.querySelector(".st-n").textContent = st.length ? st.length + (st.length === 1 ? " point" : " points") : "";
     w.querySelector(".st-hint").textContent = st.length ? "" : (canEdit ? "Click anywhere on the line to add the first point." : "No storyline yet.");
     var keep = {};
@@ -2922,6 +2936,11 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
   vlBox.addEventListener("click", function (e) {
     var card = e.target.closest(".vlog"); if (!card || !canEdit) return;
     var id = card.dataset.id, v = findVlog(id); if (!v) return;
+    if (e.target.closest(".st-tog")) {   // fold or unfold the storyline; remembered on this device
+      if (storyShut[id]) delete storyShut[id]; else storyShut[id] = 1;
+      try { localStorage.setItem("vlog-story-shut", JSON.stringify(storyShut)); } catch (x) {}
+      paintStory(card, v); return;
+    }
     var tr = e.target.closest(".st-track");
     if (tr) {   // one click: the text box opens right where the + was
       var r = tr.getBoundingClientRect(), p = Math.max(0.01, Math.min(0.99, (e.clientX - r.left) / r.width));
