@@ -682,14 +682,17 @@ a.ev:hover { background: var(--bg); }
 
 /* Vlog storyline: points along a Start to End line, boxes above, a reorderable list below */
 .vl-story { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
-.st-grid { display: grid; grid-template-columns: auto 1fr auto; column-gap: 10px; align-items: end; }
-.st-end { grid-row: 1; font: 600 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); padding-bottom: 6px; }
+.st-grid { display: grid; grid-template-columns: auto 1fr auto; column-gap: 10px; align-items: end; margin-bottom: 6px; }
+.st-end { grid-row: 1; font: 600 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); padding-bottom: 6px; margin-bottom: var(--hb, 0px); transition: margin-bottom .25s ease; }
 .st-col { position: relative; grid-row: 1; grid-column: 2; min-width: 0; }
 .st-boxes { position: relative; height: 0; transition: height .25s ease; }
-.st-box { position: absolute; bottom: 14px; left: 0; box-sizing: border-box; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 7px 9px 7px 8px; font: 13px/1.35 var(--body); color: var(--ink); display: flex; gap: 6px; align-items: flex-start; overflow: hidden; transition: left .38s cubic-bezier(.2, .9, .3, 1.1), width .3s ease, box-shadow .2s, border-color .2s; animation: st-in .3s ease-out; }
-.st-box.solo { font-size: 15px; padding: 10px 12px; }
-.st-box b { flex: none; font: 600 10px/1 var(--mono); color: var(--sheet); background: var(--accent); border-radius: 5px; padding: 3px 5px; margin-top: 1px; }
-.st-box span { min-width: 0; overflow-wrap: break-word; hyphens: auto; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
+.st-box { position: absolute; bottom: 14px; left: 0; box-sizing: border-box; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 5px 7px 5px 6px; font: 12px/1.3 var(--body); color: var(--ink); display: flex; gap: 5px; align-items: flex-start; overflow: hidden; transform-origin: 50% 100%; transition: left .38s cubic-bezier(.2, .9, .3, 1.1), width .3s ease, transform .18s ease, box-shadow .2s, border-color .2s; animation: st-in .3s ease-out; }
+.st-boxes.bot .st-box { bottom: auto; top: 14px; transform-origin: 50% 0; }
+.st-box.solo { font-size: 14px; padding: 9px 11px; }
+.st-box b { flex: none; font: 600 9px/1 var(--mono); color: var(--sheet); background: var(--accent); border-radius: 4px; padding: 3px 4px; margin-top: 1px; }
+.st-box span { min-width: 0; overflow-wrap: break-word; hyphens: auto; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.st-box:hover { transform: scale(1.35); z-index: 6; border-color: var(--accent); box-shadow: 0 10px 28px rgba(0,0,0,.35); }
+.st-box:hover span { -webkit-line-clamp: 12; }
 .st-box.hl { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 @keyframes st-in { from { opacity: 0; transform: translateY(6px) scale(.96); } to { opacity: 1; transform: none; } }
 .st-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
@@ -699,7 +702,7 @@ a.ev:hover { background: var(--bg); }
 .st-dot.pending { background: var(--sheet); border: 2px solid var(--accent); width: 12px; height: 12px; margin-left: -6px; top: 8px; animation: st-pop .25s cubic-bezier(.3, 1.6, .5, 1); }
 .st-track.hovering .st-ghost { opacity: 1; transform: none; }
 .st-track.typing { cursor: default; }
-.vl-story.typing .st-boxes { min-height: 46px; }
+.vl-story.typing .st-boxes.top { min-height: 46px; }
 .st-track.typing .st-ghost { display: none; }
 @media (hover: none) { .st-track { cursor: default; } .st-ghost { display: none; } }
 .st-track::before { content: ""; position: absolute; left: 0; right: 0; top: 13px; height: 2px; border-radius: 1px; background: var(--line); }
@@ -2811,28 +2814,28 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
   function storyEl() {
     var w = document.createElement("div"); w.className = "vl-story";
     w.innerHTML = '<div class="sx-lab"><span>Storyline</span><span class="st-n"></span></div>' +
-      '<div class="st-grid"><span class="st-end" style="grid-column:1">Start</span><div class="st-col"><div class="st-boxes"></div><div class="st-track" title="Click the line to add a point"></div><svg class="st-svg" aria-hidden="true"></svg></div><span class="st-end" style="grid-column:3">End</span></div>' +
+      '<div class="st-grid"><span class="st-end" style="grid-column:1">Start</span><div class="st-col"><svg class="st-svg" aria-hidden="true"></svg><div class="st-boxes top"></div><div class="st-track" title="Click the line to add a point"></div><div class="st-boxes bot"></div></div><span class="st-end" style="grid-column:3">End</span></div>' +
       '<div class="st-hint"></div><ol class="st-list"></ol>';
     if (storyRO) storyRO.observe(w.querySelector(".st-col"));
     return w;
   }
   function paintStory(card, v, moved) {
     var w = card.querySelector(".vl-story"); if (!w) return;
-    var st = storyOf(v), boxes = w.querySelector(".st-boxes"), track = w.querySelector(".st-track"), list = w.querySelector(".st-list");
+    var st = storyOf(v), boxes = w.querySelector(".st-boxes.top"), track = w.querySelector(".st-track"), list = w.querySelector(".st-list");
     w.querySelector(".st-n").textContent = st.length ? st.length + (st.length === 1 ? " point" : " points") : "";
     w.querySelector(".st-hint").textContent = st.length ? "" : (canEdit ? "Click anywhere on the line to add the first point." : "No storyline yet.");
     var keep = {};
     // boxes and dots, reused by key so they glide to their new spots
     st.forEach(function (s, i) {
       keep[s.k] = 1;
-      var b = boxes.querySelector('.st-box[data-k="' + s.k + '"]');
+      var b = w.querySelector('.st-box[data-k="' + s.k + '"]');
       if (!b) { b = document.createElement("div"); b.className = "st-box"; b.dataset.k = s.k; b.innerHTML = "<b></b><span></span>"; boxes.appendChild(b); }
-      b.querySelector("b").textContent = i + 1; b.querySelector("span").textContent = s.t;
+      b.querySelector("b").textContent = i + 1; b.querySelector("span").textContent = s.t; b.title = s.t;
       var d = track.querySelector('.st-dot[data-k="' + s.k + '"]');
       if (!d) { d = document.createElement("i"); d.className = "st-dot"; d.dataset.k = s.k; track.appendChild(d); }
       d.style.left = (s.p * 100) + "%";
     });
-    Array.prototype.forEach.call(boxes.querySelectorAll(".st-box"), function (b) { if (!keep[b.dataset.k]) b.remove(); });
+    Array.prototype.forEach.call(w.querySelectorAll(".st-box"), function (b) { if (!keep[b.dataset.k]) b.remove(); });
     Array.prototype.forEach.call(track.querySelectorAll(".st-dot:not(.pending)"), function (d) { if (!keep[d.dataset.k]) d.remove(); });
     // the + where the line was clicked, and the little text box once + is pressed
     var pick = storyPick[v.id], plus = track.querySelector(".st-plus"), form = w.querySelector(".st-new");
@@ -2870,7 +2873,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     };
     if (moved && lis.length) flip(lis.filter(function (li) { return keep[li.dataset.k]; }), change); else change();
     if (moved) {
-      var li = list.querySelector('.st-item[data-k="' + moved + '"]'), bx = boxes.querySelector('.st-box[data-k="' + moved + '"]');
+      var li = list.querySelector('.st-item[data-k="' + moved + '"]'), bx = w.querySelector('.st-box[data-k="' + moved + '"]');
       [li, bx].forEach(function (el) { if (!el) return; el.classList.remove("moved", "hl"); void el.offsetWidth; el.classList.add(el === li ? "moved" : "hl"); });
       setTimeout(function () { if (bx) bx.classList.remove("hl"); }, 900);
     }
@@ -2880,23 +2883,33 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
   function layoutStory(card, v) {
     var w = card.querySelector(".vl-story"); if (!w) return;
     var col = w.querySelector(".st-col"), W = col.clientWidth; if (!W) return;
-    var st = storyOf(v), n = st.length, boxes = w.querySelector(".st-boxes"), svg = w.querySelector(".st-svg"), gap = 8;
-    var bw = n === 1 ? Math.min(W * 0.42, 340) : Math.max(64, Math.min(230, (W - (n - 1) * gap) / n));
-    var xs = st.map(function (s) { return s.p * W - bw / 2; });
-    for (var i = 0; i < n; i++) xs[i] = Math.max(i ? xs[i - 1] + bw + gap : 0, xs[i]);
-    for (i = n - 1; i >= 0; i--) xs[i] = Math.min(i < n - 1 ? xs[i + 1] - bw - gap : W - bw, xs[i]);
-    for (i = 0; i < n; i++) xs[i] = Math.max(0, xs[i]);
-    var h = 0;
-    st.forEach(function (s, i) {
-      var b = boxes.querySelector('.st-box[data-k="' + s.k + '"]'); if (!b) return;
-      b.classList.toggle("solo", n === 1);
-      b.style.width = bw + "px"; b.style.left = xs[i] + "px";
-      h = Math.max(h, b.offsetHeight);
+    var st = storyOf(v), n = st.length, svg = w.querySelector(".st-svg"), gap = 6;
+    var lanes = { top: w.querySelector(".st-boxes.top"), bot: w.querySelector(".st-boxes.bot") }, H = { top: 0, bot: 0 }, place = [];
+    // points take turns above and below the line, so each side has room for twice as many boxes
+    ["top", "bot"].forEach(function (lane, li) {
+      var idx = []; st.forEach(function (s, i) { if (n === 1 ? li === 0 : i % 2 === li) idx.push(i); });
+      var m = idx.length; if (!m) return;
+      var bw = n === 1 ? Math.min(W * 0.42, 320) : Math.min(210, (W - (m - 1) * gap) / m);
+      var xs = idx.map(function (i) { return Math.max(0, Math.min(W - bw, st[i].p * W - bw / 2)); });
+      for (var a = 1; a < m; a++) xs[a] = Math.max(xs[a], xs[a - 1] + bw + gap);
+      for (a = m - 1; a >= 0; a--) xs[a] = Math.min(xs[a], a < m - 1 ? xs[a + 1] - bw - gap : W - bw);
+      for (a = 0; a < m; a++) xs[a] = Math.max(xs[a], a ? xs[a - 1] + bw + gap : 0);
+      idx.forEach(function (i, a) {
+        var b = w.querySelector('.st-box[data-k="' + st[i].k + '"]'); if (!b) return;
+        if (b.parentNode !== lanes[lane]) lanes[lane].appendChild(b);
+        b.classList.toggle("solo", n === 1);
+        b.style.width = bw + "px"; b.style.left = xs[a] + "px";
+        H[lane] = Math.max(H[lane], b.offsetHeight);
+        place.push({ lane: lane, cx: xs[a] + bw / 2, dx: st[i].p * W });
+      });
     });
-    boxes.style.height = n ? (h + 14) + "px" : "0px";
-    var top = n ? h + 14 : 0, lines = "";
-    st.forEach(function (s, i) {
-      lines += '<line x1="' + (xs[i] + bw / 2).toFixed(1) + '" y1="' + (top - 14) + '" x2="' + (s.p * W).toFixed(1) + '" y2="' + (top + 14) + '"/>';
+    var ht = H.top ? H.top + 14 : 0, hb = H.bot ? H.bot + 14 : 0;
+    lanes.top.style.height = ht + "px"; lanes.bot.style.height = hb + "px";
+    w.style.setProperty("--hb", hb + "px");
+    var mid = ht + 14, lines = "";
+    place.forEach(function (q) {
+      var y1 = q.lane === "top" ? ht - 14 : ht + 28 + 14;
+      lines += '<line x1="' + q.cx.toFixed(1) + '" y1="' + y1 + '" x2="' + q.dx.toFixed(1) + '" y2="' + mid + '"/>';
     });
     svg.innerHTML = lines;
   }
