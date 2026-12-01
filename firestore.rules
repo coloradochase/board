@@ -120,6 +120,22 @@ service cloud.firestore {
         && request.resource.data.peaks is list && request.resource.data.peaks.size() <= 400;
     }
 
+    // Vlogs tab: one card per vlog with a thumbnail (in Storage under vlogs/), a video link and an edit stage.
+    match /vlogs/{vlogId} {
+      allow read, delete: if isEditor();
+      allow create, update: if isEditor()
+        && request.resource.data.keys().hasOnly(['title', 'stage', 'revs', 'order', 'link', 'thumb', 'thumbPath', 'notes', 'createdAt', 'updatedAt'])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 120
+        && request.resource.data.stage is string && request.resource.data.stage.matches('^(footage|rough|rev[0-9]{1,2}|final|uploaded)$')
+        && request.resource.data.order is number
+        && (!('revs' in request.resource.data) || (request.resource.data.revs is int && request.resource.data.revs >= 1 && request.resource.data.revs <= 20))
+        && (!('link' in request.resource.data) || (request.resource.data.link is string && request.resource.data.link.size() <= 1000))
+        && (!('thumb' in request.resource.data) || (request.resource.data.thumb is string && request.resource.data.thumb.matches('^https://firebasestorage[.]googleapis[.]com/.+')))
+        && (!('thumbPath' in request.resource.data) || (request.resource.data.thumbPath is string && request.resource.data.thumbPath.matches('^vlogs/.+')))
+        && (!('notes' in request.resource.data) || (request.resource.data.notes is string && request.resource.data.notes.size() <= 5000));
+    }
+
     // Header photo carousel: small photos the team uploads (files live in Storage under photos/).
     match /headerPhotos/{photoId} {
       allow read, delete: if isEditor();

@@ -1,0 +1,31 @@
+rules_version = '2';
+
+// Song files for the Music tab. Only the team (config/editors in Firestore) can read or change them.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isEditor() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in
+           firestore.get(/databases/(default)/documents/config/editors).data.emails;
+    }
+    match /photos/{file} {
+      allow read, delete: if isEditor();
+      allow create: if isEditor()
+        && request.resource.size < 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+    match /vlogs/{vlogId}/{file} {
+      allow read, delete: if isEditor();
+      allow create: if isEditor()
+        && request.resource.size < 3 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+    match /songs/{songId}/{file} {
+      allow read, delete: if isEditor();
+      allow create: if isEditor()
+        && request.resource.size < 300 * 1024 * 1024
+        && request.resource.contentType.matches('audio/.*');
+    }
+  }
+}
