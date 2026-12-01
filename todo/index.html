@@ -679,6 +679,48 @@ a.ev:hover { background: var(--bg); }
 .vl-ticks i { position: absolute; top: -27px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--muted); opacity: .6; pointer-events: none; }
 .vl-ticks i.past { background: var(--sheet); opacity: .9; }
 
+/* Vlog storyline: points along a Start to End line, boxes above, a reorderable list below */
+.vl-story { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+.st-grid { display: grid; grid-template-columns: auto 1fr auto; column-gap: 10px; align-items: end; }
+.st-end { grid-row: 1; font: 600 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); padding-bottom: 6px; }
+.st-col { position: relative; grid-row: 1; grid-column: 2; min-width: 0; }
+.st-boxes { position: relative; height: 0; transition: height .25s ease; }
+.st-box { position: absolute; bottom: 14px; left: 0; box-sizing: border-box; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 7px 9px 7px 8px; font: 13px/1.35 var(--body); color: var(--ink); display: flex; gap: 6px; align-items: flex-start; overflow: hidden; transition: left .38s cubic-bezier(.2, .9, .3, 1.1), width .3s ease, box-shadow .2s, border-color .2s; animation: st-in .3s ease-out; }
+.st-box.solo { font-size: 15px; padding: 10px 12px; }
+.st-box b { flex: none; font: 600 10px/1 var(--mono); color: var(--sheet); background: var(--accent); border-radius: 5px; padding: 3px 5px; margin-top: 1px; }
+.st-box span { min-width: 0; overflow-wrap: break-word; hyphens: auto; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
+.st-box.hl { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+@keyframes st-in { from { opacity: 0; transform: translateY(6px) scale(.96); } to { opacity: 1; transform: none; } }
+.st-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.st-svg line { stroke: var(--muted); stroke-width: 1; opacity: .55; }
+.st-track { position: relative; height: 28px; cursor: copy; }
+.st-track::before { content: ""; position: absolute; left: 0; right: 0; top: 13px; height: 2px; border-radius: 1px; background: var(--line); }
+.st-track:hover::before { background: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.st-dot { position: absolute; top: 9px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--accent); border: 2px solid var(--sheet); box-sizing: border-box; transition: left .38s cubic-bezier(.2, .9, .3, 1.1); pointer-events: none; }
+.st-plus { position: absolute; top: 3px; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%; border: 0; background: var(--accent); color: var(--sheet); font: 600 16px/1 var(--body); display: grid; place-items: center; cursor: pointer; padding: 0; animation: st-pop .25s cubic-bezier(.3, 1.6, .5, 1); z-index: 2; }
+@keyframes st-pop { from { transform: scale(.2); } to { transform: none; } }
+.st-new { position: absolute; bottom: 30px; width: 220px; max-width: 100%; margin-left: -110px; z-index: 3; display: flex; gap: 4px; background: var(--sheet); border: 1px solid var(--accent); border-radius: 9px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.2); animation: st-in .2s ease-out; }
+.st-new input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: 13.5px var(--body); padding: 4px 6px; outline: none; }
+.st-new button { border: 0; border-radius: 6px; background: var(--accent); color: var(--sheet); font: 600 12px var(--body); padding: 0 9px; cursor: pointer; }
+.st-hint { font-size: 12px; color: var(--muted); }
+.st-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.st-item { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 8px; background: var(--sheet); }
+.st-item:hover { background: var(--bg); }
+.st-item b { flex: none; min-width: 20px; text-align: center; font: 600 10.5px var(--mono); color: var(--sheet); background: var(--accent); border-radius: 5px; padding: 3px 4px; }
+.st-item input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: 13.5px var(--body); padding: 4px 4px; border-radius: 5px; }
+.st-item input:focus { outline: 2px solid var(--accent); outline-offset: -1px; background: var(--bg); }
+.st-mv, .st-x { flex: none; width: 24px; height: 24px; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; padding: 0; transition: background .15s, color .15s, transform .12s; }
+.st-mv:hover { background: var(--accent-soft); color: var(--accent); }
+.st-mv:active { transform: scale(.85); }
+.st-mv:disabled { opacity: .25; cursor: default; background: none; color: var(--muted); }
+.st-mv svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.st-x { font-size: 16px; opacity: 0; }
+.st-item:hover .st-x, .st-x:focus-visible { opacity: 1; }
+.st-x:hover { color: var(--danger); }
+.st-item.moved { animation: st-flash .6s ease-out; }
+@keyframes st-flash { 0% { background: var(--accent-soft); } 100% { background: var(--sheet); } }
+@media (hover: none) { .st-x { opacity: .6; } }
+
 /* Music: one block per song with a stage slider */
 .music { display: flex; flex-direction: column; gap: 16px; }
 .songs { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 14px; }
@@ -2521,6 +2563,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     var labels = document.createElement("div"); labels.className = "stage-labels"; card.appendChild(labels);
     var notes = document.createElement("textarea"); notes.className = "sx-notes vl-notes"; notes.rows = 1; notes.maxLength = 5000; notes.placeholder = "Notes, feedback, timestamps…"; notes.setAttribute("aria-label", "Vlog notes"); notes.value = v.notes || ""; notes.readOnly = !canEdit;
     card.appendChild(notes);
+    card.appendChild(storyEl());
     return card;
   }
   function paintVlog(card, v, idx) {
@@ -2565,6 +2608,8 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
       var t = node.el.querySelector(".song-title"); if (document.activeElement !== t && t.value !== (v.title || "")) { t.value = v.title || ""; grow(t); }
       var nt = node.el.querySelector(".vl-notes"); if (document.activeElement !== nt && nt.value !== (v.notes || "")) { nt.value = v.notes || ""; growNotes(nt); }
       paintVlog(node.el, v); paintEditor(node.el, v);
+      var sig = JSON.stringify(v.story || []);
+      if (node.story !== sig && !(node.el.querySelector(".vl-story") || document.body).contains(document.activeElement)) { node.story = sig; paintStory(node.el, v); }
       if (box.children[i] !== node.el) box.insertBefore(node.el, box.children[i] || null);
       keep[v.id] = true;
     });
@@ -2729,6 +2774,164 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     }
     if (e.target.classList.contains("vl-notes") && vlNoteT[id]) { clearTimeout(vlNoteT[id]); delete vlNoteT[id]; if (e.target.value !== (v.notes || "")) saveVlog(id, { notes: e.target.value }); }
   });
+  // ---------- vlog storyline: click the line to add a point, boxes above, a list below to reorder ----------
+  var storyPick = {}, storyRO = window.ResizeObserver ? new ResizeObserver(function (es) { es.forEach(function (e) { var c = e.target.closest(".vlog"), v = c && findVlog(c.dataset.id); if (v) layoutStory(c, v); }); }) : null;
+  var ST_UP = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 7.5 6 4l3.5 3.5"/></svg>', ST_DN = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>';
+  function storyOf(v) {
+    return (Array.isArray(v.story) ? v.story : []).filter(function (s) { return s && typeof s.p === "number"; }).slice().sort(function (a, b) { return a.p - b.p; });
+  }
+  function storyEl() {
+    var w = document.createElement("div"); w.className = "vl-story";
+    w.innerHTML = '<div class="sx-lab"><span>Storyline</span><span class="st-n"></span></div>' +
+      '<div class="st-grid"><span class="st-end" style="grid-column:1">Start</span><div class="st-col"><div class="st-boxes"></div><div class="st-track" title="Click the line to add a point"></div><svg class="st-svg" aria-hidden="true"></svg></div><span class="st-end" style="grid-column:3">End</span></div>' +
+      '<div class="st-hint"></div><ol class="st-list"></ol>';
+    if (storyRO) storyRO.observe(w.querySelector(".st-col"));
+    return w;
+  }
+  function paintStory(card, v, moved) {
+    var w = card.querySelector(".vl-story"); if (!w) return;
+    var st = storyOf(v), boxes = w.querySelector(".st-boxes"), track = w.querySelector(".st-track"), list = w.querySelector(".st-list");
+    w.querySelector(".st-n").textContent = st.length ? st.length + (st.length === 1 ? " point" : " points") : "";
+    w.querySelector(".st-hint").textContent = st.length ? "" : (canEdit ? "Click anywhere on the line to add the first point." : "No storyline yet.");
+    var keep = {};
+    // boxes and dots, reused by key so they glide to their new spots
+    st.forEach(function (s, i) {
+      keep[s.k] = 1;
+      var b = boxes.querySelector('.st-box[data-k="' + s.k + '"]');
+      if (!b) { b = document.createElement("div"); b.className = "st-box"; b.dataset.k = s.k; b.innerHTML = "<b></b><span></span>"; boxes.appendChild(b); }
+      b.querySelector("b").textContent = i + 1; b.querySelector("span").textContent = s.t;
+      var d = track.querySelector('.st-dot[data-k="' + s.k + '"]');
+      if (!d) { d = document.createElement("i"); d.className = "st-dot"; d.dataset.k = s.k; track.appendChild(d); }
+      d.style.left = (s.p * 100) + "%";
+    });
+    Array.prototype.forEach.call(boxes.querySelectorAll(".st-box"), function (b) { if (!keep[b.dataset.k]) b.remove(); });
+    Array.prototype.forEach.call(track.querySelectorAll(".st-dot"), function (d) { if (!keep[d.dataset.k]) d.remove(); });
+    // the + where the line was clicked, and the little text box once + is pressed
+    var pick = storyPick[v.id], plus = track.querySelector(".st-plus"), form = w.querySelector(".st-new");
+    if (pick && !pick.typing && canEdit) {
+      if (!plus) { plus = document.createElement("button"); plus.type = "button"; plus.className = "st-plus"; plus.textContent = "+"; plus.setAttribute("aria-label", "Add a point here"); track.appendChild(plus); }
+      plus.style.left = (pick.p * 100) + "%";
+    } else if (plus) plus.remove();
+    if (pick && pick.typing && canEdit) {
+      if (!form) {
+        form = document.createElement("form"); form.className = "st-new";
+        form.innerHTML = '<input type="text" maxlength="300" placeholder="What happens here?" aria-label="Storyline point"><button type="submit">Add</button>';
+        w.querySelector(".st-col").appendChild(form);
+        setTimeout(function () { var inp = form.querySelector("input"); if (inp) inp.focus(); }, 0);
+      }
+      form.style.left = "clamp(110px, " + (pick.p * 100) + "%, calc(100% - 110px))";
+    } else if (form) form.remove();
+    // the list, reused by key so moves can animate
+    var lis = Array.prototype.slice.call(list.children);
+    var change = function () {
+      st.forEach(function (s, i) {
+        var li = list.querySelector('.st-item[data-k="' + s.k + '"]');
+        if (!li) {
+          li = document.createElement("li"); li.className = "st-item"; li.dataset.k = s.k;
+          li.innerHTML = '<b></b><input type="text" maxlength="300" aria-label="Storyline point">' +
+            (canEdit ? '<button type="button" class="st-mv" data-d="-1" aria-label="Move earlier">' + ST_UP + '</button><button type="button" class="st-mv" data-d="1" aria-label="Move later">' + ST_DN + '</button><button type="button" class="st-x" aria-label="Remove point">×</button>' : "");
+          li.querySelector("input").readOnly = !canEdit;
+        }
+        li.querySelector("b").textContent = i + 1;
+        var inp = li.querySelector("input"); if (document.activeElement !== inp && inp.value !== s.t) inp.value = s.t;
+        var mv = li.querySelectorAll(".st-mv"); if (mv.length) { mv[0].disabled = i === 0; mv[1].disabled = i === st.length - 1; }
+        if (list.children[i] !== li) list.insertBefore(li, list.children[i] || null);
+      });
+      Array.prototype.forEach.call(list.querySelectorAll(".st-item"), function (li) { if (!keep[li.dataset.k]) li.remove(); });
+    };
+    if (moved && lis.length) flip(lis.filter(function (li) { return keep[li.dataset.k]; }), change); else change();
+    if (moved) {
+      var li = list.querySelector('.st-item[data-k="' + moved + '"]'), bx = boxes.querySelector('.st-box[data-k="' + moved + '"]');
+      [li, bx].forEach(function (el) { if (!el) return; el.classList.remove("moved", "hl"); void el.offsetWidth; el.classList.add(el === li ? "moved" : "hl"); });
+      setTimeout(function () { if (bx) bx.classList.remove("hl"); }, 900);
+    }
+    layoutStory(card, v);
+  }
+  // boxes sit over their points, share the width as more are added, and never overlap
+  function layoutStory(card, v) {
+    var w = card.querySelector(".vl-story"); if (!w) return;
+    var col = w.querySelector(".st-col"), W = col.clientWidth; if (!W) return;
+    var st = storyOf(v), n = st.length, boxes = w.querySelector(".st-boxes"), svg = w.querySelector(".st-svg"), gap = 8;
+    var bw = n === 1 ? Math.min(W * 0.42, 340) : Math.max(64, Math.min(230, (W - (n - 1) * gap) / n));
+    var xs = st.map(function (s) { return s.p * W - bw / 2; });
+    for (var i = 0; i < n; i++) xs[i] = Math.max(i ? xs[i - 1] + bw + gap : 0, xs[i]);
+    for (i = n - 1; i >= 0; i--) xs[i] = Math.min(i < n - 1 ? xs[i + 1] - bw - gap : W - bw, xs[i]);
+    for (i = 0; i < n; i++) xs[i] = Math.max(0, xs[i]);
+    var h = 0;
+    st.forEach(function (s, i) {
+      var b = boxes.querySelector('.st-box[data-k="' + s.k + '"]'); if (!b) return;
+      b.classList.toggle("solo", n === 1);
+      b.style.width = bw + "px"; b.style.left = xs[i] + "px";
+      h = Math.max(h, b.offsetHeight);
+    });
+    boxes.style.height = n ? (h + 14) + "px" : "0px";
+    var top = n ? h + 14 : 0, lines = "";
+    st.forEach(function (s, i) {
+      lines += '<line x1="' + (xs[i] + bw / 2).toFixed(1) + '" y1="' + (top - 14) + '" x2="' + (s.p * W).toFixed(1) + '" y2="' + (top + 14) + '"/>';
+    });
+    svg.innerHTML = lines;
+  }
+  function saveStory(id, st, moved) {
+    var v = findVlog(id); if (!v) return;
+    v.story = st.map(function (s) { return { k: s.k, t: s.t, p: Math.round(s.p * 10000) / 10000 }; });
+    if (vlNodes[id]) { vlNodes[id].story = JSON.stringify(v.story); paintStory(vlNodes[id].el, v, moved); }
+    saveVlog(id, { story: v.story });
+  }
+  vlBox.addEventListener("click", function (e) {
+    var card = e.target.closest(".vlog"); if (!card || !canEdit) return;
+    var id = card.dataset.id, v = findVlog(id); if (!v) return;
+    if (e.target.closest(".st-plus")) { storyPick[id].typing = true; paintStory(card, v); return; }
+    var tr = e.target.closest(".st-track");
+    if (tr) {
+      var r = tr.getBoundingClientRect(), p = Math.max(0.01, Math.min(0.99, (e.clientX - r.left) / r.width));
+      storyPick[id] = { p: p }; paintStory(card, v); return;
+    }
+    var mv = e.target.closest(".st-mv");
+    if (mv) {   // swap places with the neighbor: the point, its box and the list row all move
+      var st = storyOf(v), k = mv.closest(".st-item").dataset.k, i = st.findIndex(function (s) { return s.k === k; }), j = i + Number(mv.dataset.d);
+      if (i < 0 || j < 0 || j >= st.length) return;
+      var pi = st[i].p; st[i] = Object.assign({}, st[i], { p: st[j].p }); st[j] = Object.assign({}, st[j], { p: pi });
+      saveStory(id, st, k); return;
+    }
+    if (e.target.closest(".st-x")) {
+      var k2 = e.target.closest(".st-item").dataset.k;
+      saveStory(id, storyOf(v).filter(function (s) { return s.k !== k2; })); return;
+    }
+  });
+  vlBox.addEventListener("submit", function (e) {
+    if (!e.target.classList.contains("st-new")) return;
+    e.preventDefault();
+    var card = e.target.closest(".vlog"), id = card.dataset.id, v = findVlog(id), t = e.target.querySelector("input").value.trim(), pick = storyPick[id];
+    delete storyPick[id];
+    if (!v || !t || !pick) { if (v) paintStory(card, v); return; }
+    var st = storyOf(v); if (st.length >= 60) { paintStory(card, v); return; }
+    st.push({ k: Math.random().toString(36).slice(2, 9), t: t.slice(0, 300), p: pick.p });
+    saveStory(id, st.sort(function (a, b) { return a.p - b.p; }));
+  });
+  vlBox.addEventListener("keydown", function (e) {
+    if (e.target.closest(".st-new") && e.key === "Escape") { var c = e.target.closest(".vlog"); delete storyPick[c.dataset.id]; paintStory(c, findVlog(c.dataset.id)); }
+    if (e.target.closest(".st-item") && e.key === "Enter") { e.preventDefault(); e.target.blur(); }
+  });
+  vlBox.addEventListener("focusout", function (e) {
+    var card = e.target.closest(".vlog"); if (!card) return;
+    var id = card.dataset.id, v = findVlog(id); if (!v) return;
+    if (e.target.closest(".st-new")) {   // clicking away from an empty box cancels it
+      setTimeout(function () { var f = card.querySelector(".st-new"); if (f && !f.contains(document.activeElement) && !f.querySelector("input").value.trim()) { delete storyPick[id]; paintStory(card, v); } }, 150);
+      return;
+    }
+    var li = e.target.closest(".st-item"); if (!li || e.target.tagName !== "INPUT") return;
+    var st = storyOf(v), s = st.filter(function (x) { return x.k === li.dataset.k; })[0], t = e.target.value.trim();
+    if (!s) return;
+    if (!t) { e.target.value = s.t; return; }
+    if (t !== s.t) { s.t = t.slice(0, 300); saveStory(id, st); }
+  });
+  document.addEventListener("pointerdown", function (e) {   // a click elsewhere drops an unused +
+    Object.keys(storyPick).forEach(function (id) {
+      if (storyPick[id].typing || (e.target.closest && e.target.closest('.vlog[data-id="' + id + '"] .st-col'))) return;
+      delete storyPick[id]; var v = findVlog(id); if (v && vlNodes[id]) paintStory(vlNodes[id].el, v);
+    });
+  }, true);
+
   // move vlog cards the same way as song cards
   var vlMove = null;
   function vlMovable() { return Array.prototype.filter.call(vlBox.querySelectorAll(".vlog"), function (c) { return c.querySelector(".song-grip") && c !== (vlMove && vlMove.card); }); }
