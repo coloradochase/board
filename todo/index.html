@@ -309,6 +309,7 @@ body.readonly .assign:not(.set), .item.done .assign:not(.set) { visibility: hidd
 .people { display: flex; flex-direction: column; gap: 20px; }
 .people:empty { display: none; }
 .person-sheet .section-label { color: var(--ink); font-weight: 600; }
+.person-sheet .you { margin-left: 6px; font: 600 9.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--sheet); background: var(--accent); border-radius: 5px; padding: 2px 5px; vertical-align: 1px; }
 .done-day { list-style: none; display: flex; align-items: center; gap: 10px; padding: 7px 16px 5px; font: 600 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 .done-day::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .person-sheet .section-label .n { color: var(--muted); font-weight: 400; }
@@ -999,6 +1000,8 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     <button class="btn" type="submit">Add</button>
   </form>
 
+  <div class="people" id="people-me"></div>
+
   <section class="sheet" aria-label="Open tasks">
     <div class="section-label"><span id="open-label">To-Do · Up next</span><span id="drag-hint" hidden>Drag ⋮⋮ to reorder · Shift-click ⋮⋮ to pick several</span></div>
     <ol id="open-list"></ol>
@@ -1236,19 +1239,37 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
       PEOPLE.map(function (p) { return '<option' + (p === who ? ' selected' : '') + '>' + p + '</option>'; }).join('') + '</select></label>';
   }
   function groupOf(t) { return PEOPLE.indexOf(t.assignee) >= 0 ? t.assignee : ""; }
+  // who is signed in, as a team name: Ryan's account by email, everyone else by their Google name
+  var EMAIL_NAME = { "ryanmillercreate@gmail.com": "Ryan" };
+  function whoAmI() {
+    if (!user) return "";
+    var em = String(user.email || "").toLowerCase();
+    if (EMAIL_NAME[em]) return EMAIL_NAME[em];
+    var first = String(user.displayName || "").trim().split(/\s+/)[0].toLowerCase();
+    if (TEAM_ALIAS[first]) return TEAM_ALIAS[first];
+    var local = em.split("@")[0];
+    return PEOPLE.filter(function (p) { return local.indexOf(p.toLowerCase()) === 0; })[0] || "";
+  }
   function renderPeople(open) {
-    var box = $("people"); box.innerHTML = "";
-    PEOPLE.forEach(function (p) {
+    var box = $("people"), mine = $("people-me"), me = whoAmI();
+    box.innerHTML = ""; mine.innerHTML = "";
+    // your own list goes first, above Up next; then Chase's, then everyone else's
+    var order = PEOPLE.slice().sort(function (a, b) {
+      var ra = a === me ? 0 : a === "Chase" ? 1 : 2, rb = b === me ? 0 : b === "Chase" ? 1 : 2;
+      return ra - rb || PEOPLE.indexOf(a) - PEOPLE.indexOf(b);
+    });
+    order.forEach(function (p) {
       var items = open.filter(function (t) { return t.assignee === p; });
       if (!items.length) return;   // only people with something to do
       var c = document.createElement("section");
       c.className = "sheet person-sheet"; c.setAttribute("aria-label", p + "'s tasks");
       c.innerHTML = '<div class="section-label"><span></span><span class="n"></span></div>';
       c.querySelector(".section-label span").textContent = p;
+      if (p === me) c.querySelector(".section-label span").insertAdjacentHTML("beforeend", '<i class="you">You</i>');
       c.querySelector(".section-label .n").textContent = items.length + (items.length === 1 ? " task" : " tasks");
       var ol = document.createElement("ol"); ol.className = "person-list";
       items.forEach(function (t, i) { ol.appendChild(itemEl(t, i, false)); });
-      c.appendChild(ol); box.appendChild(c);
+      c.appendChild(ol); (p === me ? mine : box).appendChild(c);
     });
   }
   // ---------- puppy ----------
@@ -4338,6 +4359,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     user = u;
     canEdit = !!u;   // the database rules have the final say; a refused write shows a message
     setEditMode();
+    if (loaded) render();   // your own list moves to the top once we know who you are
     if (u) { startMail(); startMusic(); startVlogs(); startCal(); startRoad(); startMeet(); startPhotos(); } else { stopMail(); stopMusic(); stopVlogs(); stopCal(); stopRoad(); stopMeet(); stopPhotos(); }
   });
 })();
