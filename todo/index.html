@@ -2606,8 +2606,8 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     var ticks = document.createElement("div"); ticks.className = "vl-ticks"; card.appendChild(ticks);
     var labels = document.createElement("div"); labels.className = "stage-labels"; card.appendChild(labels);
     var notes = document.createElement("textarea"); notes.className = "sx-notes vl-notes"; notes.rows = 1; notes.maxLength = 5000; notes.placeholder = "Notes, feedback, timestamps…"; notes.setAttribute("aria-label", "Vlog notes"); notes.value = v.notes || ""; notes.readOnly = !canEdit;
-    card.appendChild(notes);
     card.appendChild(storyEl());
+    card.appendChild(notes);
     return card;
   }
   function paintVlog(card, v, idx) {
