@@ -586,12 +586,16 @@ function cleanPeople(list) {
 
 // One-time catch-up: adds the "people" names to meetings summarized before that existed. Run from the editor.
 function meetingPeople() {
-  var key = geminiKey();
-  listDocs('meetings', ['status', 'people', 'transcript', 'notes', 'title']).forEach(function (m) {
-    if (m.people || !(m.transcript || m.notes)) return;
+  var key = geminiKey(), t0 = Date.now(), savedModels = MEET_MODELS;
+  MEET_MODELS = MODELS;   // a quick text job: use the fast models
+  var list = listDocs('meetings', ['status', 'people', 'transcript', 'notes', 'title']);
+  Logger.log(list.length + ' meetings');
+  list.forEach(function (m) {
+    if (m.people || !(m.transcript || m.notes) || Date.now() - t0 > 270000) return;
+    Logger.log('Reading ' + (m.title || m.id) + '…');
     var out = callGemini(key, { contents: [{ role: 'user', parts: [{ text:
       'Here is a meeting for Chasyn, the music project of Chase Nutting. ' + (m.title ? 'Title: ' + m.title + '\n' : '') +
-      (m.notes ? 'Notes:\n' + clip(m.notes, 4000) + '\n' : '') + (m.transcript ? 'Transcript:\n' + clip(m.transcript, 60000) + '\n' : '') +
+      (m.notes ? 'Notes:\n' + clip(m.notes, 4000) + '\n' : '') + (m.transcript ? 'Transcript:\n' + clip(m.transcript, 30000) + '\n' : '') +
       'List everyone who took part, as the name they go by (first name, plus last name only if two people share a first name). ' +
       'Use names that are said. Leave out anyone only called "Speaker 1" and the like. Return a JSON array of strings.' }] }],
       generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: { type: 'ARRAY', items: { type: 'STRING' } } } });
@@ -599,6 +603,7 @@ function meetingPeople() {
     patchDoc('meetings/' + m.id, { people: cleanPeople(names) });
     Logger.log((m.title || m.id) + ': ' + cleanPeople(names).join(', '));
   });
+  MEET_MODELS = savedModels;
 }
 
 function transcribePart(key, file, from, to) {
