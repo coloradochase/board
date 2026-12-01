@@ -23,7 +23,7 @@ service cloud.firestore {
         && d.order is number
         && (!('notes' in d) || (d.notes is string && d.notes.size() <= 5000))
         && (!('priority' in d) || d.priority == 'urgent')
-        && (!('assignee' in d) || d.assignee in ['Becca', 'Sam', 'Carson', 'Chase']);
+        && (!('assignee' in d) || d.assignee in ['Becca', 'Sam', 'Carson', 'Chase', 'Ryan']);
     }
 
     match /tasks/{taskId} {

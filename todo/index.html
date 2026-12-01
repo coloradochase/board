@@ -1046,7 +1046,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
   var GRIP = '<svg viewBox="0 0 12 18" aria-hidden="true"><circle cx="3" cy="3" r="1.5"/><circle cx="9" cy="3" r="1.5"/><circle cx="3" cy="9" r="1.5"/><circle cx="9" cy="9" r="1.5"/><circle cx="3" cy="15" r="1.5"/><circle cx="9" cy="15" r="1.5"/></svg>';
   var TICK = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7.5l2.6 2.5L11 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var FLAG = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 13V1.8M3 2h7.5l-1.6 2.6L10.5 7.2H3"/></svg>';
-  var PEOPLE = ["Chase", "Becca", "Sam", "Carson"];
+  var PEOPLE = ["Chase", "Becca", "Sam", "Carson", "Ryan"];
   var PERSON = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="5.2" r="2.6"/><path d="M2 13.5c.6-2.6 2.6-4 5-4 1 0 1.9.2 2.6.7M12.5 9.5v4M10.5 11.5h4"/></svg>';
   var NOTE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h7l3 3v8H3z"/><path d="M5.5 8h5M5.5 10.5h3.5"/></svg>';
   var TRASH = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>';
@@ -3165,8 +3165,8 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     return el;
   }
   // team members get their own color; everyone else a plain outline
-  var TEAM_COLOR = { Chase: "#d9692b", Becca: "#b84f92", Sam: "#2f80c9", Carson: "#2e9a68" };
-  var TEAM_ALIAS = { chase: "Chase", chasyn: "Chase", becca: "Becca", rebecca: "Becca", sam: "Sam", samuel: "Sam", carson: "Carson" };
+  var TEAM_COLOR = { Chase: "#d9692b", Becca: "#b84f92", Sam: "#2f80c9", Carson: "#2e9a68", Ryan: "#7b5bd6" };
+  var TEAM_ALIAS = { chase: "Chase", chasyn: "Chase", becca: "Becca", rebecca: "Becca", sam: "Sam", samuel: "Sam", carson: "Carson", ryan: "Ryan" };
   function meetPeople(m) {
     var seen = {}, team = [], rest = [];
     (m.people || []).forEach(function (n) {
