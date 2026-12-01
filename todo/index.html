@@ -634,7 +634,7 @@ a.ev:hover { background: var(--bg); }
 
 /* Vlogs: big cards with a video viewer and an edit-stage slider */
 .vlogs-sec { display: flex; flex-direction: column; gap: 16px; }
-.vlogs { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); gap: 16px; }
+.vlogs { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); gap: 16px; align-items: start; }
 .vlog { gap: 12px; }
 .vl-player { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #111 center / cover no-repeat; display: grid; place-items: center; }
 .vl-player.empty { background: var(--bg); border: 1px dashed var(--line); }
@@ -709,6 +709,8 @@ a.ev:hover { background: var(--bg); }
 .st-tog svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transform: rotate(90deg); transition: transform .18s ease; }
 .vl-story.collapsed .st-tog svg { transform: none; }
 .vl-story.collapsed .st-list, .vl-story.collapsed .st-hint { display: none; }
+.st-reveal { display: none; margin-left: 8px; font-weight: 400; letter-spacing: .04em; text-transform: none; opacity: .75; }
+.vl-story.collapsed .st-reveal { display: inline; }
 .vl-story.collapsed .st-box { font-size: 8.5px; line-height: 1.25; padding: 3px 5px; gap: 3px; border-radius: 5px; }
 .vl-story.collapsed .st-box b { font-size: 7px; padding: 2px 3px; border-radius: 3px; }
 .vl-story.collapsed .st-box span { -webkit-line-clamp: 1; }
@@ -2825,7 +2827,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
   }
   function storyEl() {
     var w = document.createElement("div"); w.className = "vl-story";
-    w.innerHTML = '<div class="sx-lab"><button type="button" class="st-tog" aria-expanded="true" aria-label="Show or hide the storyline list">' + CHEV + 'Storyline</button><span class="st-n"></span></div>' +
+    w.innerHTML = '<div class="sx-lab"><button type="button" class="st-tog" aria-expanded="true" aria-label="Show or hide the storyline list">' + CHEV + 'Storyline<span class="st-reveal">hover to reveal</span></button><span class="st-n"></span></div>' +
       '<div class="st-grid"><span class="st-end" style="grid-column:1">Start</span><div class="st-col"><svg class="st-svg" aria-hidden="true"></svg><div class="st-boxes top"></div><div class="st-track" title="Click the line to add a point"></div><div class="st-boxes bot"></div></div><span class="st-end" style="grid-column:3">End</span></div>' +
       '<div class="st-hint"></div><ol class="st-list"></ol>';
     if (storyRO) storyRO.observe(w.querySelector(".st-col"));
