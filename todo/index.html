@@ -503,6 +503,16 @@ body:not([data-tab="meetings"]) .meet { display: none; }
 .meet-card.open .meet-peek, .meet-peek:empty { display: none; }
 .meet-notes { width: 100%; box-sizing: border-box; min-height: 70px; font: 15px/1.45 var(--body); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; resize: vertical; }
 .meet-lab { font: 600 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+.meet-ntog { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; padding: 2px 6px 2px 2px; margin-left: -2px; border-radius: 6px; cursor: pointer; }
+.meet-ntog:hover { color: var(--ink); background: var(--bg); }
+.meet-ntog svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transform: rotate(90deg); transition: transform .18s ease; }
+.meet-nwrap.nclosed .meet-ntog svg { transform: rotate(0deg); }
+.meet-nhint { font-weight: 400; letter-spacing: .02em; text-transform: none; opacity: 0; transition: opacity .18s; }
+.meet-nwrap.nclosed .meet-nhint { opacity: .8; }
+.meet-nbox { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .22s ease, opacity .18s; }
+.meet-nbox > div { min-height: 0; overflow: hidden; }
+.meet-nwrap.nclosed .meet-nbox { grid-template-rows: 0fr; opacity: 0; }
+.meet-nwrap.nclosed .meet-lab { margin-bottom: 0; }
 .meet-stat { display: flex; flex-direction: column; gap: 7px; font-size: 14px; }
 .meet-stat:empty { display: none; }
 .meet-stat .err { color: var(--danger); }
@@ -3139,13 +3149,15 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
       '<button class="icon-btn meet-del" type="button" aria-label="Delete meeting">' + TRASH + '</button></div>' +
       '<div class="meet-peek"></div>' +
       '<div class="meet-body"><div class="meet-confirm" hidden>Delete this meeting and its summary? <button type="button" class="yes">Delete</button><button type="button" class="meet-btn no">Keep</button></div>' +
-      '<div><div class="meet-lab">Notes</div><textarea class="meet-notes" rows="3" maxlength="20000" placeholder="Agenda, notes, anything to remember…" aria-label="Meeting notes"></textarea></div>' +
+      '<div class="meet-nwrap"><div class="meet-lab"><button type="button" class="meet-ntog" aria-expanded="true" aria-label="Show or hide notes">' + CHEV + 'Notes <span class="meet-nhint"></span></button></div>' +
+      '<div class="meet-nbox"><div><textarea class="meet-notes" rows="3" maxlength="20000" placeholder="Agenda, notes, anything to remember…" aria-label="Meeting notes"></textarea></div></div></div>' +
       '<div class="meet-stat"></div>' +
       '<div class="meet-drop meet-drop-one" tabindex="0" role="button"><b>Drop the audio recording here</b><span>or tap to choose a file. It gets transcribed and summarized.</span></div>' +
       '<div class="meet-sum"></div>' +
       '<details class="meet-tx" hidden><summary>Transcript</summary><div class="meet-tx-body"></div></details></div>';
     return el;
   }
+  var notesShut = {}; try { notesShut = JSON.parse(localStorage.getItem("meet-notes-shut") || "{}") || {}; } catch (e) {}
   function setVal(el, v) { if (document.activeElement !== el && el.value !== v) el.value = v; }
   function fillMeet(el, m) {
     var q = function (c) { return el.querySelector(c); };
@@ -3155,6 +3167,11 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     if (!meetSaveT[m.id + "date"]) setVal(q(".meet-date"), m.date || "");
     if (!meetSaveT[m.id + "time"]) setVal(q(".meet-time"), m.time || "");
     if (!meetSaveT[m.id + "notes"]) setVal(q(".meet-notes"), m.notes || "");
+    var nShut = !!notesShut[m.id], nLines = (m.notes || "").trim() ? (m.notes || "").trim().split("\n").length : 0;
+    q(".meet-nwrap").classList.toggle("nclosed", nShut);
+    q(".meet-ntog").setAttribute("aria-expanded", nShut ? "false" : "true");
+    q(".meet-nhint").textContent = nLines ? "· " + nLines + (nLines === 1 ? " line" : " lines") : "· empty";
+    q(".meet-notes").tabIndex = nShut ? -1 : 0;
     var chip = meetChip(m); q(".meet-chip").textContent = chip[0]; q(".meet-chip").className = "meet-chip " + chip[1];
     q(".meet-peek").textContent = m.summary || (m.notes || "").split("\n")[0] || "";
     // status line
@@ -3232,6 +3249,13 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
   $("meet-list").addEventListener("click", function (e) {
     var card = e.target.closest(".meet-card"); if (!card) return;
     var id = card.dataset.id, m = (meets || []).filter(function (x) { return x.id === id; })[0]; if (!m) return;
+    if (e.target.closest(".meet-ntog")) {   // open or close just the notes; remembered on this device
+      if (notesShut[id]) delete notesShut[id]; else notesShut[id] = 1;
+      try { localStorage.setItem("meet-notes-shut", JSON.stringify(notesShut)); } catch (err) {}
+      fillMeet(card, m);
+      if (!notesShut[id]) growMeet(card.querySelector(".meet-notes"));
+      return;
+    }
     if (e.target.closest(".meet-tog") || (e.target.closest(".meet-h") && !e.target.closest("input, button")) || e.target.closest(".meet-peek")) {
       meetOpen[id] = !meetOpen[id]; fillMeet(card, m);
       if (meetOpen[id]) growMeet(card.querySelector(".meet-notes"));
