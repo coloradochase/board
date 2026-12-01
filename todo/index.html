@@ -694,7 +694,14 @@ a.ev:hover { background: var(--bg); }
 @keyframes st-in { from { opacity: 0; transform: translateY(6px) scale(.96); } to { opacity: 1; transform: none; } }
 .st-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .st-svg line { stroke: var(--muted); stroke-width: 1; opacity: .55; }
-.st-track { position: relative; height: 28px; cursor: copy; }
+.st-track { position: relative; height: 28px; cursor: none; }
+.st-ghost { position: absolute; top: 3px; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%; background: var(--accent); color: var(--sheet); font: 600 16px/22px var(--body); text-align: center; pointer-events: none; z-index: 2; box-shadow: 0 2px 8px rgba(0,0,0,.25); opacity: 0; transform: scale(.4); transition: opacity .12s, transform .15s cubic-bezier(.3, 1.6, .5, 1); }
+.st-dot.pending { background: var(--sheet); border: 2px solid var(--accent); width: 12px; height: 12px; margin-left: -6px; top: 8px; animation: st-pop .25s cubic-bezier(.3, 1.6, .5, 1); }
+.st-track.hovering .st-ghost { opacity: 1; transform: none; }
+.st-track.typing { cursor: default; }
+.vl-story.typing .st-boxes { min-height: 46px; }
+.st-track.typing .st-ghost { display: none; }
+@media (hover: none) { .st-track { cursor: default; } .st-ghost { display: none; } }
 .st-track::before { content: ""; position: absolute; left: 0; right: 0; top: 13px; height: 2px; border-radius: 1px; background: var(--line); }
 .st-track:hover::before { background: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 .st-dot { position: absolute; top: 9px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--accent); border: 2px solid var(--sheet); box-sizing: border-box; transition: left .38s cubic-bezier(.2, .9, .3, 1.1); pointer-events: none; }
@@ -2826,13 +2833,14 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
       d.style.left = (s.p * 100) + "%";
     });
     Array.prototype.forEach.call(boxes.querySelectorAll(".st-box"), function (b) { if (!keep[b.dataset.k]) b.remove(); });
-    Array.prototype.forEach.call(track.querySelectorAll(".st-dot"), function (d) { if (!keep[d.dataset.k]) d.remove(); });
+    Array.prototype.forEach.call(track.querySelectorAll(".st-dot:not(.pending)"), function (d) { if (!keep[d.dataset.k]) d.remove(); });
     // the + where the line was clicked, and the little text box once + is pressed
     var pick = storyPick[v.id], plus = track.querySelector(".st-plus"), form = w.querySelector(".st-new");
-    if (pick && !pick.typing && canEdit) {
-      if (!plus) { plus = document.createElement("button"); plus.type = "button"; plus.className = "st-plus"; plus.textContent = "+"; plus.setAttribute("aria-label", "Add a point here"); track.appendChild(plus); }
-      plus.style.left = (pick.p * 100) + "%";
-    } else if (plus) plus.remove();
+    if (plus) plus.remove();
+    if (canEdit && !track.querySelector(".st-ghost")) { var gh = document.createElement("i"); gh.className = "st-ghost"; gh.textContent = "+"; track.appendChild(gh); }
+    track.classList.toggle("typing", !!(pick && pick.typing)); w.classList.toggle("typing", !!(pick && pick.typing));
+    if (pick && pick.typing) { var gd = track.querySelector('.st-dot.pending') || document.createElement("i"); gd.className = "st-dot pending"; gd.style.left = (pick.p * 100) + "%"; track.appendChild(gd); }
+    else { var pd = track.querySelector(".st-dot.pending"); if (pd) pd.remove(); }
     if (pick && pick.typing && canEdit) {
       if (!form) {
         form = document.createElement("form"); form.className = "st-new";
@@ -2901,11 +2909,11 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
   vlBox.addEventListener("click", function (e) {
     var card = e.target.closest(".vlog"); if (!card || !canEdit) return;
     var id = card.dataset.id, v = findVlog(id); if (!v) return;
-    if (e.target.closest(".st-plus")) { storyPick[id].typing = true; paintStory(card, v); return; }
     var tr = e.target.closest(".st-track");
-    if (tr) {
+    if (tr) {   // one click: the text box opens right where the + was
       var r = tr.getBoundingClientRect(), p = Math.max(0.01, Math.min(0.99, (e.clientX - r.left) / r.width));
-      storyPick[id] = { p: p }; paintStory(card, v); return;
+      var f = card.querySelector(".st-new"); if (f) f.remove();
+      storyPick[id] = { p: p, typing: true }; tr.classList.remove("hovering"); paintStory(card, v); return;
     }
     var mv = e.target.closest(".st-mv");
     if (mv) {   // swap places with the neighbor: the point, its box and the list row all move
@@ -2918,6 +2926,16 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
       var k2 = e.target.closest(".st-item").dataset.k;
       saveStory(id, storyOf(v).filter(function (s) { return s.k !== k2; })); return;
     }
+  });
+  // the + follows the mouse along the line until a click
+  vlBox.addEventListener("pointermove", function (e) {
+    var tr = e.target.closest && e.target.closest(".st-track"); if (!tr || e.pointerType === "touch" || !canEdit) return;
+    var g = tr.querySelector(".st-ghost"); if (!g) return;
+    var r = tr.getBoundingClientRect(), p = Math.max(0.01, Math.min(0.99, (e.clientX - r.left) / r.width));
+    g.style.left = (p * 100) + "%"; tr.classList.add("hovering");
+  });
+  vlBox.addEventListener("pointerout", function (e) {
+    var tr = e.target.closest && e.target.closest(".st-track"); if (tr && !tr.contains(e.relatedTarget)) tr.classList.remove("hovering");
   });
   vlBox.addEventListener("submit", function (e) {
     if (!e.target.classList.contains("st-new")) return;
