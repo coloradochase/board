@@ -610,13 +610,19 @@ var MAX_TASKS = 12;          // anything past what fits fades out at the bottom
 var DONE_LINGER_MIN = 10;    // a task checked off shows struck through this long, then leaves
 var todoTasks = null;
 
+// Only your tasks: unassigned ones (and any assigned to you). Tasks assigned to someone on the
+// team stay on the to-do site. Same names as the team list on the site.
+var TEAM_OTHERS = ['Becca', 'Sam', 'Carson', 'Ryan'];
+function isMine(t) { return TEAM_OTHERS.indexOf(t.assignee) < 0; }
+
 function renderTodo() {
   var panel = document.getElementById('todo');
   if (!todoTasks) return;
   var now = Date.now();
-  var open = todoTasks.filter(function (t) { return !t.done; })
+  var mine = todoTasks.filter(isMine);
+  var open = mine.filter(function (t) { return !t.done; })
     .sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
-  var recent = todoTasks.filter(function (t) { return t.done && t.doneAt && now - t.doneAt < DONE_LINGER_MIN * 60000; });
+  var recent = mine.filter(function (t) { return t.done && t.doneAt && now - t.doneAt < DONE_LINGER_MIN * 60000; });
   document.getElementById('todo-count').textContent = open.length + ' open';
   var list = open.slice(0, MAX_TASKS).concat(recent);
   var html = '';
