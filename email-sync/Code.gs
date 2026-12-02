@@ -464,7 +464,7 @@ function askGemini(key, batch, me) {
 // ---------- Meetings: audio in, transcript and summary out ----------
 // The page sends the recording here in 8 MB pieces; each piece goes straight on to Gemini's file upload.
 // Gemini then writes a summary, and the transcript in 15-minute parts so no single request runs too long.
-var MEET_MODELS = ['gemini-3.5-flash', 'gemini-flash-latest'];   // 3.5 Flash first: the 'latest' alias is often overloaded on the free tier
+var MEET_MODELS = ['gemini-3.5-flash', 'gemini-flash-latest', 'gemini-flash-lite-latest'];   // 3.5 Flash first: the 'latest' alias is often overloaded on the free tier
 var GEM = 'https://generativelanguage.googleapis.com';
 var SEG_SECONDS = 15 * 60;
 
@@ -533,7 +533,7 @@ function processMeeting(id, deadline, fromPage) {
     var file = { file_data: { mime_type: m.audioMime, file_uri: m.fileUri } };
     if (!m.summaryDone) {
       var s = summarizeMeeting(key, file, m);
-      var patch = { summary: s.summary || '', keyPoints: s.keyPoints || [], actionItems: (s.actionItems || []).map(function (a) { return { task: a.task || '', owner: a.owner || '' }; }), people: cleanPeople(s.people), summaryDone: true };
+      var patch = { summary: s.summary || '', keyPoints: s.keyPoints || [], actionItems: (s.actionItems || []).map(function (a) { return { task: a.task || '', owner: a.owner || '' }; }), people: cleanPeople(s.people), summaryDone: true, error: '' };
       if (!String(m.title || '').trim() && s.title) patch.title = clip(s.title, 120);
       patchDoc(path, patch);
     }
@@ -546,10 +546,15 @@ function processMeeting(id, deadline, fromPage) {
       if (seg) text += (text ? '\n' : '') + seg;
       if (!patchDoc(path, { transcript: text.slice(0, 900000), progress: i + 1 })) return { ok: true, done: true };   // deleted meanwhile
     }
-    patchDoc(path, { status: 'done', doneAt: Date.now() });
+    patchDoc(path, { status: 'done', doneAt: Date.now(), error: '' });
     return { ok: true, done: true };
   } catch (err) {
     var msg = String(err && err.message || err).slice(0, 300);
+    if (/busy|No Gemini model available/i.test(msg) && !/expired/i.test(msg)) {
+      // Gemini overloaded: keep it queued; the 15-minute trigger tries again until the recording expires (48 hours)
+      patchDoc(path, { status: 'processing', error: 'Gemini was busy. Trying again automatically every 15 minutes.' });
+      return { ok: true, done: false, retrying: true, error: msg };
+    }
     patchDoc(path, { status: 'error', error: msg });
     return { ok: false, error: msg };
   } finally { cache.remove('busy_' + id); }

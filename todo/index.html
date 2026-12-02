@@ -3996,7 +3996,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
       html = '<div>' + esc(up.msg) + '</div><div class="meet-bar"><i style="width:' + Math.round(up.pct * 100) + '%"></i></div><div class="hint">Keep this page open until the upload finishes.</div>';
     } else if (m.status === "processing") {
       var part = m.summaryDone && m.parts > 1 ? " (transcript part " + Math.min((m.progress || 0) + 1, m.parts) + " of " + m.parts + ")" : "";
-      html = '<div>' + (m.summaryDone ? "Summary ready. Writing the transcript" : "Transcribing and summarizing") + part + '…</div><div class="meet-bar spin"><i></i></div><div class="hint">This keeps going even if you close the page.</div>';
+      html = '<div>' + (m.summaryDone ? "Summary ready. Writing the transcript" : "Transcribing and summarizing") + part + '…</div><div class="meet-bar spin"><i></i></div><div class="hint">' + (m.error ? esc(m.error) + " " : "") + 'This keeps going even if you close the page.</div>';
     } else if (m.status === "uploading") {
       html = '<div class="err">The upload didn\'t finish. Drop the recording again.</div>';
     } else if (m.status === "error") {
@@ -4187,7 +4187,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     (function go() {
       calPost({ action: "meetProcess", id: id, retry: retry && n === 0 }).then(function (r) {
         n++;
-        if (r && r.ok && !r.done && !r.busy && n < 10) go();
+        if (r && r.ok && !r.done && !r.busy && !r.retrying && n < 10) go();   // Gemini busy: the 15-minute run takes over
       }, function () {});   // the 15-minute background run picks it up if this connection drops
     })();
   }
