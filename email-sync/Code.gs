@@ -602,6 +602,18 @@ function cleanPeople(list) {
   }).slice(0, 12);
 }
 
+// Retry a stuck meeting from the editor and log each Gemini attempt.
+function retryMeetingNow() {
+  var r = fsFetch(FS + ':runQuery', 'post', { structuredQuery: { from: [{ collectionId: 'meetings' }], where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'error' } } }, limit: 5 } }) || [];
+  r.forEach(function (row) {
+    if (!row.document) return;
+    var id = row.document.name.split('/').pop();
+    patchDoc('meetings/' + id, { status: 'processing', error: '' });
+    Logger.log('Retrying ' + id + ' with ' + MEET_MODELS.join(', '));
+    Logger.log(JSON.stringify(processMeeting(id, Date.now() + 5 * 60 * 1000, false)));
+  });
+}
+
 // One-time catch-up: adds the "people" names to meetings summarized before that existed. Run from the editor.
 function meetingPeople() {
   var key = geminiKey(), t0 = Date.now(), savedModels = MEET_MODELS;
