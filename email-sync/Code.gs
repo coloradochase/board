@@ -602,6 +602,19 @@ function cleanPeople(list) {
   }).slice(0, 12);
 }
 
+// Fix who was in a meeting: renames transcript speakers and re-summarizes from the transcript. Run from the editor.
+function fixMeetingPeople() {
+  var ID = 'L7o6rh8tBf8ps7iJBOq5', NAMES = { 'Speaker 1': 'Chase', 'Speaker 2': 'Rajj' };
+  var HINT = 'Only two people took part: Chase (Chasyn) and Rajj, a freelance PCB designer he hired on Fiverr. Nobody else was there.';
+  var path = 'meetings/' + ID, m = getDoc(path), t = m.transcript || '';
+  Object.keys(NAMES).forEach(function (k) { t = t.split('] ' + k + ':').join('] ' + NAMES[k] + ':'); });
+  var m2 = Object.assign({}, m, { notes: HINT + (m.notes ? '\n' + m.notes : '') });
+  var s = summarizeMeeting(geminiKey(), { text: 'Full transcript of the meeting:\n' + t.slice(0, 200000) }, m2);
+  var acts = (s.actionItems || []).map(function (a) { return { task: a.task || '', owner: a.owner || '' }; });
+  patchDoc(path, { transcript: t, summary: s.summary || m.summary, keyPoints: s.keyPoints || m.keyPoints, actionItems: acts, people: ['Chase', 'Rajj'] });
+  Logger.log(JSON.stringify({ summary: s.summary, keyPoints: s.keyPoints, actions: acts }));
+}
+
 // Retry a stuck meeting from the editor and log each Gemini attempt.
 function retryMeetingNow() {
   var r = fsFetch(FS + ':runQuery', 'post', { structuredQuery: { from: [{ collectionId: 'meetings' }], where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'error' } } }, limit: 5 } }) || [];
