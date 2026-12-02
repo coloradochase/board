@@ -66,7 +66,12 @@
   .music .stitle { font-size: 1.9vw; font-weight: 400; line-height: 1.2; }
   .music .smeta { font-size: 1.15vw; opacity: .7; margin-top: .4vw; }
   .music .swave { display: block; width: 100%; height: 3.6vw; margin-top: .9vw; }
-  .music .swave rect { fill: rgba(255,255,255,.75); }
+  .music .swave rect { fill: rgba(255,255,255,.75); transition: fill .3s; }
+  .music { cursor: pointer; }
+  .music.active { box-shadow: 0 0 0 .15vw rgba(255,255,255,.55); }
+  .music.active .swave rect { fill: rgba(255,255,255,.3); }
+  .music.active .swave rect.on { fill: #fff; }
+  .music .splay { font-size: 1vw; opacity: .7; margin-top: .5vw; }
   .music .stodo { list-style: none; margin: 1vw 0 0; padding: 0; }
   .music .stodo li { font-size: 1.2vw; line-height: 1.35; margin-bottom: .45vw; padding-left: 1.5vw; position: relative; }
   .music .stodo li::before { content: ''; position: absolute; left: 0; top: .35vw; width: .75vw; height: .75vw;
@@ -477,7 +482,7 @@ function renderSong(advance) {
   var todos = s.todos || [], shown = todos.slice(0, 4);
   var html = '<div class="stitle">' + esc(s.title || 'Untitled') + '</div>' +
     (meta.length ? '<div class="smeta">' + esc(meta.join(' \u00b7 ')) + '</div>' : '') +
-    waveSvg(s.wave);
+    waveSvg(s.wave) + '<div class="splay" id="splay"></div>';
   if (shown.length) {
     html += '<ul class="stodo">' + shown.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>';
     if (todos.length > shown.length) html += '<div class="smore">+ ' + (todos.length - shown.length) + ' more</div>';
@@ -488,12 +493,80 @@ function renderSong(advance) {
   box.hidden = false;
   if (advance) {
     el.className = 'song out';
-    setTimeout(function () { el.innerHTML = html; el.className = 'song'; }, 800);
+    setTimeout(function () { el.innerHTML = html; el.className = 'song'; paintPlayback(); }, 800);
   } else {
     el.innerHTML = html;
+    paintPlayback();
   }
   if (advance || !songShownAt) songShownAt = Date.now();
 }
+
+// ----- Play a song from the Music box -----
+// Click the box: the song on screen plays from the start (or picks up where it was paused) and
+// the rotation holds. Click anywhere else: it pauses and the rotation carries on.
+// The audio is the newest version uploaded on the Music tab, linked by the calendar script.
+var songAudio = null, songAudioTitle = '', songPlaying = false;
+
+function currentSong() {
+  var list = data && Array.isArray(data.songs) ? data.songs : [];
+  return list.length ? list[songIdx % list.length] : null;
+}
+
+function paintPlayback() {
+  var box = document.getElementById('music'), label = document.getElementById('splay');
+  var s = currentSong(), mine = s && songAudio && songAudioTitle === s.title;
+  box.classList.toggle('active', !!(mine && songPlaying));
+  if (!label) return;
+  if (mine && songAudio.duration) {
+    var t = songAudio.currentTime, d = songAudio.duration, rects = box.querySelectorAll('.swave rect');
+    for (var i = 0; i < rects.length; i++) rects[i].classList.toggle('on', (i + 0.5) / rects.length <= t / d);
+    label.textContent = (songPlaying ? '\u25B6 Playing ' : 'Paused ') + mmss(t) + ' / ' + mmss(d);
+  } else {
+    label.textContent = '';
+  }
+}
+
+function playSong() {
+  var s = currentSong();
+  if (!s) return;
+  if (!s.audio) { document.getElementById('splay').textContent = 'No audio uploaded for this song yet'; return; }
+  if (!songAudio || songAudioTitle !== s.title) {
+    if (songAudio) songAudio.pause();
+    songAudio = new Audio(s.audio);
+    songAudioTitle = s.title;
+    songAudio.addEventListener('timeupdate', paintPlayback);
+    songAudio.addEventListener('ended', function () {
+      songPlaying = false; songAudio = null; songAudioTitle = '';
+      renderSong(true);                 // finished: carry on with the rotation
+    });
+    songAudio.addEventListener('error', function () {
+      songPlaying = false;
+      var l = document.getElementById('splay'); if (l) l.textContent = 'Could not play this song';
+      paintPlayback();
+    });
+  }
+  songPlaying = true;
+  var p = songAudio.play();
+  if (p && p.catch) p.catch(function () { songPlaying = false; paintPlayback(); });
+  paintPlayback();
+}
+
+function pauseSong() {
+  if (!songPlaying) return;
+  songPlaying = false;
+  if (songAudio) songAudio.pause();
+  songShownAt = Date.now();             // give the paused song its full minute before moving on
+  paintPlayback();
+}
+
+document.addEventListener('click', function (e) {
+  var box = document.getElementById('music');
+  if (box && !box.hidden && box.contains(e.target)) {
+    if (songPlaying) pauseSong(); else playSong();
+  } else {
+    pauseSong();
+  }
+});
 
 // ----- Emails (the same cards as the Emails tab on the to-do site) -----
 // They come through the calendar script with your token, since the database keeps them private.
@@ -709,7 +782,9 @@ setInterval(fetchCalendar, CALENDAR_REFRESH_MIN * 60 * 1000);
 setInterval(nextPhoto, PHOTO_CHANGE_MIN * 60 * 1000);
 setInterval(checkAlerts, 15 * 1000);
 renderSong(false);
-setInterval(function () { renderSong(true); }, SONG_SECONDS * 1000);
+setInterval(function () {               // rotation holds while a song is playing
+  if (!songPlaying && Date.now() - songShownAt >= SONG_SECONDS * 1000) renderSong(true);
+}, 1000);
 </script>
 </body>
 </html>
