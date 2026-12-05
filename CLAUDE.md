@@ -16,7 +16,7 @@ These notes carry over everything we set up together in claude.ai, so a new sess
 - `index.html` (root): the TV calendar board. **Another chat owns this file. Do not edit it.**
 - `todo/index.html`: the team dashboard "Chasyn Management", live at https://coloradochase.github.io/board/todo/
   One self-contained file (HTML, CSS, JS). Tabs: To-Do & Conversations, Music, Vlogs, Meetings, Cal/Map.
-- `email-sync/Code.gs`: a mirror of the live Google Apps Script "Chasyn Email Sync". The live copy is the one that runs; keep this mirror in step.
+- `email-sync/Code.gs`, `email-sync/appsscript.json`: the Google Apps Script "Chasyn Email Sync", pushed with clasp (see Publishing).
 - `firestore.rules`, `storage.rules`: mirrors of the published Firebase rules. They are also embedded as `var RULES = "..."` strings inside `publishRules()` and `publishStorageRules()` in Code.gs.
 - `firebase-config.js`, `SETUP-TODO.md`: early setup notes.
 
@@ -25,10 +25,15 @@ These notes carry over everything we set up together in claude.ai, so a new sess
 - Site: commit and push to `main`. GitHub Pages updates in about a minute. Check with
   `curl -s "https://coloradochase.github.io/board/todo/?v=$RANDOM" | grep -c "<something new>"`.
 - Apps Script (project id `1asl0_TRbAvK_AZA9zCUTLx7pJvY01yU3WDus_JGSbyGWmXb4RF1JrhMW`):
-  there's no git bridge. Edits are made in the online editor (script.google.com), saved, then:
-  - functions are run from the editor's function picker (pick by name, then Run; never click Debug),
-  - changes that affect the web app (`doPost`) need Deploy > Manage deployments > edit > New version. The URL stays the same (`CAL_API` in todo/index.html).
-  After editing, update `email-sync/Code.gs` here to match.
+  linked with clasp (set up 2026-12-05). clasp lives at `~/.local/bin/clasp` (not on PATH, use the full path),
+  signed in as chasynmusic@gmail.com. `.clasp.json` at the repo root points at `email-sync/`, so `email-sync/Code.gs`
+  and `email-sync/appsscript.json` are the real source now, not just a mirror.
+  - Before editing: `~/.local/bin/clasp pull` into a scratch folder and diff against `email-sync/`, in case Chase edited in the online editor.
+  - Publish code: `~/.local/bin/clasp push` from the repo root, then commit.
+  - Keep `appsscript.json` complete: it holds the `webapp` block plus the calendar and firebase scopes. Pushing a manifest without them breaks things.
+  - Functions still run from the editor's function picker (pick by name, then Run; never click Debug).
+  - Changes that affect the web app (`doPost`) need a new version of the existing deployment so the URL stays the same (`CAL_API` in todo/index.html).
+    Use `clasp list-deployments` to find its id, then `clasp update-deployment <id>`, or Deploy > Manage deployments > edit > New version in the editor.
 - Rules: change `firestore.rules` / `storage.rules`, copy the text into the matching `RULES` string in Code.gs, then run `publishRules()` or `publishStorageRules()` from the editor. Don't use the Firebase console Publish button (unreliable).
 
 ## Backend
