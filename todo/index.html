@@ -983,6 +983,27 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
 .assign.set[data-person], .row > .assign.set[data-person] { width: 26px; padding: 0; background: color-mix(in srgb, var(--pc) 18%, transparent); color: var(--pc); }
 .assign.set[data-person]:hover { background: color-mix(in srgb, var(--pc) 30%, transparent); }
 .assign.set[data-person] svg { width: 16px; height: 16px; stroke-width: 1.8; }
+/* Name picker menu */
+.pick-menu { position: absolute; z-index: 70; min-width: 168px; padding: 6px; border-radius: 14px; background: var(--sheet); border: 1px solid var(--line);
+  box-shadow: 0 14px 40px rgba(0,0,0,.35), 0 2px 6px rgba(0,0,0,.2); animation: pick-in .28s cubic-bezier(.3, 1.4, .5, 1) both; }
+.pick-menu.closing { animation: pick-out .14s ease-in both; }
+.pick-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 9px; background: none; color: var(--ink);
+  font: 500 14px var(--body); text-align: left; cursor: pointer; animation: pick-item .3s cubic-bezier(.3, 1.3, .5, 1) both; transition: background .12s ease; }
+.pick-menu button:hover, .pick-menu button:focus-visible { background: color-mix(in srgb, var(--pc, var(--muted)) 20%, transparent); outline: none; }
+.pick-menu button i { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--pc); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pc) 25%, transparent); transition: transform .15s ease; }
+.pick-menu button:hover i, .pick-menu button:focus-visible i { transform: scale(1.25); }
+.pick-menu button.nobody { color: var(--muted); }
+.pick-menu button.nobody i { background: transparent; border: 1.5px dashed var(--muted); box-shadow: none; }
+.pick-menu button span { flex: 1; }
+.pick-menu button svg { width: 15px; height: 15px; fill: none; stroke: var(--pc, var(--muted)); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.pick-menu button.nobody + button { margin-top: 2px; }
+@keyframes pick-in { from { opacity: 0; transform: translateY(-6px) scale(.9); } to { opacity: 1; transform: none; } }
+.pick-menu.up { animation-name: pick-in-up; }
+@keyframes pick-in-up { from { opacity: 0; transform: translateY(6px) scale(.9); } to { opacity: 1; transform: none; } }
+@keyframes pick-out { to { opacity: 0; transform: scale(.94); } }
+@keyframes pick-item { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .pick-menu, .pick-menu button { animation: none; } }
+.item .assign[role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .person-empty { margin: 0; padding: 14px 18px; color: var(--muted); font-size: 13.5px; }
 .who .pname { height: 24px; font-size: 12px; }
 .color-pop { position: absolute; z-index: 60; display: grid; grid-template-columns: repeat(4, 30px); gap: 8px; padding: 12px; border-radius: 14px; background: var(--sheet); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,.3); }
@@ -1319,12 +1340,70 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
 
   function assignChip(t) {
     var who = PEOPLE.indexOf(t.assignee) >= 0 ? t.assignee : "";
-    return '<label class="assign' + (who ? ' set' : '') + '"' + (who ? ' data-person="' + who + '"' : '') + ' title="' + (who ? 'Assigned to ' + who : 'Assign to someone') + '">' +
-      (who ? PERSON_SET + '<span class="sr-only">' + who + '</span>' : PERSON) +
-      '<select aria-label="Assign to"' + (canEdit ? '' : ' disabled') + '><option value="">Nobody</option>' +
-      PEOPLE.map(function (p) { return '<option' + (p === who ? ' selected' : '') + '>' + p + '</option>'; }).join('') + '</select></label>';
+    return '<span class="assign' + (who ? ' set' : '') + '"' + (who ? ' data-person="' + who + '"' : '') + ' title="' + (who ? 'Assigned to ' + who : 'Assign to someone') + '"' +
+      (canEdit ? ' role="button" tabindex="0" aria-haspopup="menu" aria-label="' + (who ? 'Assigned to ' + who + '. Change' : 'Assign to someone') + '"' : '') + '>' +
+      (who ? PERSON_SET : PERSON) + '</span>';
   }
   function groupOf(t) { return PEOPLE.indexOf(t.assignee) >= 0 ? t.assignee : ""; }
+  // ---------- name picker: an in-page menu with each person's color, opened from a task's person icon ----------
+  function closeAssignMenu(refocus) {
+    var m = assignMenu; if (!m) return;
+    assignMenu = null;
+    m.el.classList.add("closing");
+    setTimeout(function () { m.el.remove(); }, 140);
+    if (refocus && m.chip.isConnected) m.chip.focus();
+    if (renderWaiting) render();
+  }
+  function openAssignMenu(chip) {
+    var li = chip.closest(".item"), t = li && find(li.dataset.id); if (!t || !canEdit) return;
+    var cur = groupOf(t);
+    closeAssignMenu(false);
+    var el = document.createElement("div"); el.className = "pick-menu"; el.setAttribute("role", "menu"); el.setAttribute("aria-label", "Assign to");
+    [""].concat(PEOPLE).forEach(function (p, i) {
+      var b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "menuitemradio");
+      b.setAttribute("aria-checked", p === cur ? "true" : "false"); b.dataset.v = p;
+      if (p) b.dataset.person = p; else b.className = "nobody";
+      b.style.animationDelay = (i * 22) + "ms";
+      b.innerHTML = '<i></i><span></span>' + (p === cur ? '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>' : '');
+      b.querySelector("span").textContent = p || "Nobody";
+      el.appendChild(b);
+    });
+    document.body.appendChild(el);
+    var r = chip.getBoundingClientRect(), h = el.offsetHeight, w = el.offsetWidth;
+    var below = r.bottom + 8 + h < window.innerHeight || r.top - 8 - h < 0;
+    el.style.top = (below ? r.bottom + 8 : r.top - 8 - h) + window.scrollY + "px";
+    el.style.left = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, document.documentElement.clientWidth - w - 8)) + window.scrollX + "px";
+    el.style.transformOrigin = (r.left + r.width / 2 - parseFloat(el.style.left) + window.scrollX) + "px " + (below ? "0" : "100%");
+    if (!below) el.classList.add("up");
+    assignMenu = { el: el, chip: chip, id: t.id, cur: cur };
+    (el.querySelector('[aria-checked="true"]') || el.querySelector("button")).focus({ preventScroll: true });
+  }
+  function pickAssign(v) {
+    var m = assignMenu; if (!m) return;
+    var t = find(m.id);
+    closeAssignMenu(false);
+    if (t && v !== m.cur) write(t.id, { assignee: v ? v : DEL });
+  }
+  document.addEventListener("click", function (e) {
+    var b = assignMenu && e.target.closest(".pick-menu button");
+    if (b) { pickAssign(b.dataset.v); return; }
+    var chip = e.target.closest(".item .assign");
+    if (chip && canEdit) { if (assignMenu && assignMenu.chip === chip) closeAssignMenu(false); else openAssignMenu(chip); return; }
+    if (assignMenu && !e.target.closest(".pick-menu")) closeAssignMenu(false);
+  });
+  document.addEventListener("keydown", function (e) {
+    if (assignMenu) {
+      var items = Array.prototype.slice.call(assignMenu.el.querySelectorAll("button")), i = items.indexOf(document.activeElement);
+      if (e.key === "Escape") { e.preventDefault(); closeAssignMenu(true); }
+      else if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+      else if (e.key === "Tab") closeAssignMenu(false);
+      return;
+    }
+    var chip = e.target.closest && e.target.closest(".item .assign");
+    if (chip && (e.key === "Enter" || e.key === " " || e.key === "ArrowDown")) { e.preventDefault(); openAssignMenu(chip); }
+  });
+  window.addEventListener("resize", function () { closeAssignMenu(false); });
   // who is signed in, as a team name: Ryan's account by email, everyone else by their Google name
   var EMAIL_NAME = { "ryanmillercreate@gmail.com": "Ryan" };
   function whoAmI() {
@@ -1375,11 +1454,11 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     var p = $("pup"); p.classList.remove("petted"); void p.offsetWidth; p.classList.add("petted");
     setTimeout(function () { p.classList.remove("petted"); }, 520);
   });
-  var renderWaiting = false;
+  var renderWaiting = false, assignMenu = null;
   function render() {
     if (dragging || animating) return;
     var ae = document.activeElement;
-    if (ae && ae.matches && ae.matches(".assign select")) { renderWaiting = true; return; }   // a name dropdown is open: redraw once it closes
+    if (assignMenu) { renderWaiting = true; return; }   // the name picker is open: redraw once it closes
     renderWaiting = false;
     var active = document.activeElement, keep = null;
     if (active && active.closest && active.closest(".item")) {
@@ -1706,7 +1785,6 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
       else write(t.id, { assignee: DEL });
     });
     list.addEventListener("focusout", function (e) {
-      if (renderWaiting && e.target.matches && e.target.matches(".assign select")) setTimeout(function () { if (renderWaiting) render(); }, 0);
       if (e.target.classList.contains("title")) saveTitle(e.target);
       if (e.target.classList.contains("note")) {
         saveNote(e.target, true); grow(e.target);
