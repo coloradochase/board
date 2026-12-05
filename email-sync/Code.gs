@@ -897,6 +897,7 @@ function plaidAction(req) {
       return { ok: true };
     }
     if (req.action === 'plaidSync') { var n = bankSync(); return { ok: true, added: n }; }
+    if (req.action === 'plaidFind') return bankFind(String(req.text || '').slice(0, 500), String(req.today || ''));
     if (req.action === 'plaidRemove') {
       var it = plaidItems(), id = String(req.id || '');
       if (it[id]) { try { plaidCall('/item/remove', { access_token: it[id].token }); } catch (x) {} delete it[id]; savePlaidItems(it); }
@@ -907,6 +908,77 @@ function plaidAction(req) {
   } catch (e) {
     return { ok: false, error: String(e && e.message || e).slice(0, 200), needsKeys: /not set up/.test(String(e && e.message)) };
   }
+}
+// "Make a list of all expenses from the Orlando trip": find those bank charges and put them in the To review list.
+function bankTxBetween(start, end) {
+  var q = { structuredQuery: { from: [{ collectionId: 'bankTx' }],
+    where: { compositeFilter: { op: 'AND', filters: [
+      { fieldFilter: { field: { fieldPath: 'date' }, op: 'GREATER_THAN_OR_EQUAL', value: { stringValue: start } } },
+      { fieldFilter: { field: { fieldPath: 'date' }, op: 'LESS_THAN_OR_EQUAL', value: { stringValue: end } } }] } },
+    orderBy: [{ field: { fieldPath: 'date' } }], limit: 5000 } };
+  return (fsFetch(FS + ':runQuery', 'post', q) || []).filter(function (r) { return r.document; }).map(function (r) {
+    var o = { id: r.document.name.split('/').pop() };
+    Object.keys(r.document.fields || {}).forEach(function (k) { o[k] = fromValue(r.document.fields[k]); });
+    return o;
+  });
+}
+function shiftDay(ymd, days) { var d = new Date(ymd + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); }
+function fastGemini(body) {
+  var saved = MEET_MODELS; MEET_MODELS = MODELS.concat(saved);
+  try { return JSON.parse(callGemini(geminiKey(), body)); } finally { MEET_MODELS = saved; }
+}
+function bankFind(text, today) {
+  var bd = getDoc('finance/bank');
+  if (!bd || !(bd.banks || []).length) return { ok: false, needsBank: true, error: 'Connect your bank first with the Connect bank button at the top of Finances.' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) today = Utilities.formatDate(new Date(), 'America/Denver', 'yyyy-MM-dd');
+  // 1. What is he asking for?
+  var ask = fastGemini({ contents: [{ role: 'user', parts: [{ text:
+    'Chase (a Denver DJ) asked his bookkeeping page: "' + text + '". Today is ' + today + '.\n' +
+    'Return "title": a short name for the group of expenses, like "Orlando Trip" (max 40 characters, no em dashes); ' +
+    '"places": city, airport or venue words that would appear on those card charges (e.g. ["orlando", "mco", "kissimmee"]), empty if not about a place; ' +
+    '"start" and "end": YYYY-MM-DD only if he gave dates or a month, otherwise "".' }] }],
+    generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: { type: 'OBJECT', properties: {
+      title: { type: 'STRING' }, places: { type: 'ARRAY', items: { type: 'STRING' } }, start: { type: 'STRING' }, end: { type: 'STRING' } }, required: ['title', 'places'] } } });
+  var title = String(ask.title || 'Expenses').replace(/—/g, ',').slice(0, 40);
+  var ymdOk = function (v) { return /^\d{4}-\d{2}-\d{2}$/.test(v || ''); };
+  var start = ymdOk(ask.start) ? ask.start : shiftDay(today, -365), end = ymdOk(ask.end) ? ask.end : today;
+  var all = bankTxBetween(start, end).filter(function (t) { return +t.amount > 0; });   // Plaid: positive = money out
+  // 2. No dates given: find the trip from charges made in that place, then look a few weeks earlier for flights and hotels booked ahead.
+  var places = (ask.places || []).map(function (p) { return String(p).toLowerCase().trim(); }).filter(function (p) { return p.length > 1; });
+  if (!ymdOk(ask.start) && places.length) {
+    var hits = all.filter(function (t) { var h = [t.city, t.region, t.name, t.merchant].join(' ').toLowerCase(); return places.some(function (p) { return h.indexOf(p) >= 0; }); });
+    if (!hits.length) return { ok: true, added: 0, title: title, note: 'No charges in your bank from ' + places[0] + ' in the last year.' };
+    var dates = hits.map(function (t) { return t.date; }).sort();
+    start = dates[0]; end = dates[dates.length - 1];
+    // a long gap means several trips: use the most recent one
+    for (var i = dates.length - 1; i > 0; i--) if ((new Date(dates[i]) - new Date(dates[i - 1])) / 864e5 > 10) { start = dates[i]; break; }
+    all = all.filter(function (t) { return t.date >= shiftDay(start, -45) && t.date <= shiftDay(end, 3); });
+  }
+  if (!all.length) return { ok: true, added: 0, title: title, note: 'No charges found for that.' };
+  // 3. Let the AI pick the charges that belong.
+  var list = all.slice(-600).map(function (t) { return [t.id, t.date, t.amount, t.merchant || t.name, t.name, [t.city, t.region].filter(String).join(', '), t.category, t.detail].join(' | '); }).join('\n');
+  var pick = fastGemini({ contents: [{ role: 'user', parts: [{ text:
+    'Chase asked: "' + text + '". ' + (places.length ? 'The trip looks like ' + start + ' to ' + end + '. ' : '') +
+    'From his card charges below, pick every one that belongs to this request: in that place or during the trip, plus flights, hotels, car rentals and travel booked for it in the weeks before. ' +
+    'Leave out regular bills, subscriptions and everyday charges back home. When unsure, include it; he will check each one.\n' +
+    'Return "ids" (the first column) and "what" for each: a short plain label like "Flight", "Hotel", "Rideshare", "Food" (max 30 characters).\n\n' +
+    'id | date | amount | merchant | bank text | place | category | detail\n' + list }] }],
+    generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: { type: 'OBJECT', properties: {
+      picks: { type: 'ARRAY', items: { type: 'OBJECT', properties: { id: { type: 'STRING' }, what: { type: 'STRING' } }, required: ['id'] } } }, required: ['picks'] } } });
+  var byId = {}; all.forEach(function (t) { byId[t.id] = t; });
+  var have = {}; listDocs('payReview', ['batch']).forEach(function (d) { have[d.id] = 1; });
+  var now = Date.now(), writes = [];
+  (pick.picks || []).forEach(function (p, i) {
+    var t = byId[p.id], rid = 'tx_' + String(p.id).replace(/[^A-Za-z0-9_-]/g, '');
+    if (!t || have[rid]) return; have[rid] = 1;
+    var f = { batch: title, date: t.date, who: String(t.merchant || t.name || 'Charge').slice(0, 120), what: String(p.what || '').replace(/—/g, ',').slice(0, 200),
+      amount: Math.round((+t.amount) * 100) / 100, currency: /^[A-Z]{3}$/.test(t.currency || '') ? t.currency : 'USD',
+      category: /TRAVEL/.test(t.category || '') ? 'Travel' : 'Other', source: String(t.account || t.bank || '').slice(0, 80), decision: '', createdAt: now + i };
+    var fields = {}; Object.keys(f).forEach(function (k) { fields[k] = toValue(f[k]); });
+    writes.push({ update: { name: FS_NAME + '/payReview/' + rid, fields: fields } });
+  });
+  for (var j = 0; j < writes.length; j += 400) fsFetch(FS + ':commit', 'post', { writes: writes.slice(j, j + 400) });
+  return { ok: true, added: writes.length, title: title, start: start, end: end };
 }
 function bankSyncDue() {
   if (!PropertiesService.getScriptProperties().getProperty('PLAID_ITEMS')) return false;

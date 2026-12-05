@@ -1492,7 +1492,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
       <textarea id="fin-text" rows="1" maxlength="1000" placeholder="Type what happened, like: Paid Ryan $500 today to edit the vlog" aria-label="Describe a payment"></textarea>
       <button type="submit" class="fin-go" id="fin-go">Add</button>
     </form>
-    <p class="fin-hint">AI turns it into a payment. You check it before it saves. Waiting on money? Say so, like "JBL paid me to come out to Orlando, waiting on it", and it looks up the details in your email.</p>
+    <p class="fin-hint">AI turns it into a payment. You check it before it saves. Waiting on money? Say so, like "JBL paid me to come out to Orlando, waiting on it", and it looks up the details in your email. With your bank connected, ask for a list, like "find all expenses from the Orlando trip".</p>
     <div id="fin-draft"></div>
     <div id="fin-review"></div>
     <div class="fin-stats" id="fin-stats"></div>
@@ -5292,12 +5292,40 @@ body:not([data-tab="finance"]) .fin { display: none; }
   });
   $("fin-text").addEventListener("input", function () { this.style.height = "auto"; this.style.height = Math.min(this.scrollHeight, 160) + "px"; });
   $("fin-text").addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("fin-quick").requestSubmit ? $("fin-quick").requestSubmit() : $("fin-go").click(); } });
+  // "Make a list of all expenses from the Orlando trip": search the connected bank instead of making one payment.
+  function isBankAsk(t) {
+    return /^\s*(find|list|make|pull|show|get|gather|search|grab|collect|look)\b/i.test(t) && /\b(expenses?|charges?|transactions?|purchases?|spending|spent|receipts?)\b/i.test(t)
+      || /\b(all|every)\b[^.]*\b(expenses|charges|transactions|purchases)\b/i.test(t);
+  }
+  function finNote(html, cls) { finMail = null; finDraft = null; finEditing = null; $("fin-draft").innerHTML = html ? '<div class="pay-mail ' + (cls || "") + '">' + BANKIC + '<div>' + html + '</div><button type="button" class="pf-cancel" data-act="note-x" aria-label="Dismiss">' + XICON + '</button></div>' : ""; }
+  function bankAsk(text, today) {
+    var btn = $("fin-go");
+    btn.disabled = true; btn.classList.add("busy"); btn.textContent = "Searching your bank…";
+    var done = function () { btn.disabled = false; btn.classList.remove("busy"); btn.textContent = "Add"; };
+    calPost({ action: "plaidFind", text: text, today: today }).then(function (r) {
+      done();
+      if (!r || !r.ok) {
+        finNote(esc((r && r.error) || "Couldn't search your bank.") + (r && r.needsBank ? ' <a href="#" data-act="open-bank">Connect bank</a>' : ""), "miss");
+        return;
+      }
+      $("fin-text").value = ""; $("fin-text").style.height = "";
+      if (!r.added) { finNote(esc(r.note || "Nothing new found for that. Charges already in a To review list aren't added twice."), "miss"); return; }
+      finNote("<b>Found " + r.added + (r.added === 1 ? " charge" : " charges") + " for " + esc(r.title) + ".</b> Check or X each one below, then Add as one payment.");
+      setTimeout(function () { var sec = document.querySelector('.rev[data-batch="' + String(r.title).replace(/"/g, '\\"') + '"]') || document.querySelector(".rev"); if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" }); }, 400);
+    }).catch(function () { done(); finNote("Couldn't reach your bank search. Try again in a moment.", "miss"); });
+  }
+  $("fin-draft").addEventListener("click", function (e) {
+    var a = e.target.closest("[data-act]"); if (!a) return;
+    if (a.dataset.act === "note-x") { e.preventDefault(); $("fin-draft").innerHTML = ""; }
+    if (a.dataset.act === "open-bank") { e.preventDefault(); $("fin-draft").innerHTML = ""; if ($("fin-bank").hidden) $("fin-bank-btn").click(); $("fin-bank").scrollIntoView({ behavior: "smooth", block: "nearest" }); }
+  });
   $("fin-quick").addEventListener("submit", function (e) {
     e.preventDefault();
     var text = $("fin-text").value.trim(), btn = $("fin-go"); if (!text || btn.disabled) return;
     var today = ymd(new Date());
+    if (isFinOwner() && isBankAsk(text)) { bankAsk(text, today); return; }
     btn.disabled = true; btn.classList.add("busy"); btn.textContent = "Reading…";
-    var stage = setTimeout(function () { if (btn.disabled) btn.textContent = "Checking email…"; }, 3500);
+    var stage = setTimeout(function () { if (btn.disabled && /\b(wait|waiting|owe|owes|owed|expect|pending|hasn'?t paid|not paid)\b/i.test(text)) btn.textContent = "Checking email…"; }, 3500);
     var finish = function (p, note, mail) {
       clearTimeout(stage); finMail = mail || null;
       btn.disabled = false; btn.classList.remove("busy"); btn.textContent = "Add";
