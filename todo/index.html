@@ -505,6 +505,12 @@ body:not([data-tab="meetings"]) .meet { display: none; }
 .meet-ppl:empty { display: none; }
 .meet-ppl span { font: 500 11.5px/1 var(--body); padding: 4px 9px; border-radius: 7px; border: 1px solid var(--line); color: var(--muted); background: var(--sheet); white-space: nowrap; }
 .meet-ppl span.tm { color: #fff; border-color: transparent; background: var(--pc); }
+.meet-ppl span { position: relative; }
+.meet-ppl .ppl-x { position: absolute; top: -7px; right: -7px; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--sheet); color: var(--ink); display: grid; place-items: center; cursor: pointer; opacity: 0; transform: scale(.7); transition: opacity .12s, transform .12s; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.meet-ppl .ppl-x svg { width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: 2; }
+.meet-ppl span:hover .ppl-x, .meet-ppl .ppl-x:focus-visible { opacity: 1; transform: none; }
+.meet-ppl .ppl-x:hover { background: var(--urgent); border-color: var(--urgent); color: #fff; }
+@media (hover: none) { .meet-ppl .ppl-x { opacity: .9; transform: scale(.85); } }
 @media (max-width: 700px) { .meet-h { flex-wrap: wrap; } .meet-ppl { order: 5; max-width: none; width: 100%; justify-content: flex-start; padding-left: 38px; margin-top: 2px; } }
 .meet-body { display: none; flex-direction: column; gap: 12px; padding: 4px 16px 16px 46px; }
 .meet-card.open .meet-body { display: flex; }
@@ -874,7 +880,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
 .song-confirm .yes { background: var(--danger); color: var(--sheet); }
 .song-confirm .no { background: var(--bg); color: var(--ink); }
 @media (hover: none) {
-  .note:not([readonly]) { background: var(--bg); border-color: var(--line); }
+  /* touch screens: notes look like desktop (plain text that blends into the row) until you tap in */
   .note:not([readonly])::placeholder { color: var(--muted); }
   .item .icon-btn { opacity: 1; }
   .note-btn { display: grid; }
@@ -1245,6 +1251,18 @@ body:not([data-tab="finance"]) .fin { display: none; }
 .tab-pill.no-anim { transition: none; }
 @media (prefers-reduced-motion: reduce) { .tab-pill { transition: none; } }
 /* ===== end warm minimal ===== */
+/* Clearer lines between to-do rows (Dec 2026) */
+.item { border-bottom: 1px solid color-mix(in srgb, var(--ink) 13%, transparent); }
+.item.urgent { border-bottom: 1px solid color-mix(in srgb, var(--urgent) 38%, var(--bg)); }
+.item:last-child { border-bottom: 0; }
+/* Tabs as one connected bar of boxes; the white-ringed highlight slides to the one you pick (Dec 2026) */
+.tabs { gap: 0; padding: 4px; border: 1px solid var(--line); border-radius: 16px; background: var(--sheet); box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 14px rgba(0,0,0,.05); }
+.tabs button { flex: 1 1 0; border-radius: 12px; padding: 10px 14px; white-space: nowrap; }
+.tabs button:not(:first-of-type)::before { content: ""; position: absolute; left: 0; top: 24%; bottom: 24%; width: 1px; background: var(--line); transition: opacity .2s; }
+.tabs button.on::before, .tabs button.on + button::before, .tabs button:hover::before, .tabs button:hover + button::before { opacity: 0; }
+.tabs button:hover { background: var(--accent-soft); }
+.tab-pill { border-radius: 12px; }
+@media (max-width: 700px) { .tabs { border-radius: 14px; } .tabs button { flex: 1 0 auto; padding: 10px 14px; } }
 </style>
 </head>
 <body class="readonly">
@@ -1844,6 +1862,8 @@ body:not([data-tab="finance"]) .fin { display: none; }
   }
   function runOp(op) {
     if (op.type === "many") { op.ops.forEach(runOp); return; }
+    if (op.type === "fin") return finRun(op.ops);   // Finances changes
+    if (op.type === "fn") { histReplay = true; try { return op.run(); } finally { histReplay = false; } }
     if (op.type === "update") {
       var t = find(op.id);
       if (op.patch.done === true && t && !t.done) { animateOut(op.id, "complete", function () { applyUpdate(op.id, op.patch); }); return; }
@@ -1864,6 +1884,38 @@ body:not([data-tab="finance"]) .fin { display: none; }
       render(); animateIn(op.id);
       return col.doc(op.id).set(op.data).catch(denied);
     }
+  }
+  // The rest of the site (Music, Vlogs, Meetings, Roadmap, email cards, colors, Finances) shares this list.
+  // Changes made in the same moment (like a drag that renumbers several cards) undo as one step.
+  var histReplay = false, histOpen = false, shadows = {};
+  function histAdd(label, undoFn, redoFn) {
+    if (histReplay) return;
+    var top = undoStack[undoStack.length - 1];
+    if (histOpen && top && top.fns && !redoStack.length) { top.fns.push([undoFn, redoFn]); return; }
+    var e = { label: label, fns: [[undoFn, redoFn]] };
+    e.undo = { type: "fn", run: function () { e.fns.slice().reverse().forEach(function (f) { f[0](); }); } };
+    e.redo = { type: "fn", run: function () { e.fns.forEach(function (f) { f[1](); }); } };
+    remember(e); histOpen = true; setTimeout(function () { histOpen = false; }, 0);
+  }
+  function clone(x) { return x === undefined ? undefined : JSON.parse(JSON.stringify(x)); }
+  function keepShadow(name, docs) { var m = {}; (docs || []).forEach(function (d) { m[d.id] = clone(d); }); shadows[name] = m; }
+  function shadowOf(name, id) { var d = (shadows[name] || {})[id]; if (!d) return null; d = clone(d); delete d.id; return d; }
+  // A field change on a doc: remembers the old values (from the last saved copy) so it can be put back.
+  function trackPatch(name, id, patch, label, apply) {
+    var cur = (shadows[name] || {})[id]; if (!cur) return;
+    var before = {}, after = {}, n = 0;
+    Object.keys(patch).forEach(function (k) {
+      if (k === "updatedAt") return;
+      before[k] = k in cur ? clone(cur[k]) : DEL; after[k] = patch[k] === DEL ? DEL : clone(patch[k]);
+      if (patch[k] === DEL) delete cur[k]; else cur[k] = clone(patch[k]);
+      n++;
+    });
+    if (n) histAdd(label, function () { apply(Object.assign({}, before)); }, function () { apply(Object.assign({}, after)); });
+  }
+  // A whole doc added or removed: before / after are its data, or null when it doesn't exist.
+  function trackDoc(label, ref, before, after) {
+    histAdd(label, function () { return before ? ref.set(before).catch(denied) : ref.delete().catch(denied); },
+      function () { return after ? ref.set(after).catch(denied) : ref.delete().catch(denied); });
   }
   function remember(entry) {
     undoStack.push(entry); if (undoStack.length > 50) undoStack.shift();
@@ -1892,18 +1944,19 @@ body:not([data-tab="finance"]) .fin { display: none; }
     var el = $("hist-toast"); el.textContent = msg; el.hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { el.hidden = true; }, 1800);
   }
+  function histOn() { return canEdit || finOK; }   // Finances members may not be board editors
   function undo() {
-    if (!canEdit || !undoStack.length) return;
+    if (!histOn() || !undoStack.length) return;
     var e = undoStack.pop(); redoStack.push(e); paintHist();
     runOp(e.undo); toast("Undid: " + e.label);
   }
   function redo() {
-    if (!canEdit || !redoStack.length) return;
+    if (!histOn() || !redoStack.length) return;
     var e = redoStack.pop(); undoStack.push(e); paintHist();
     runOp(e.redo); toast("Redid: " + e.label);
   }
   function paintHist() {
-    $("hist").hidden = !canEdit;
+    $("hist").hidden = !histOn();
     var u = $("undo-btn"), r = $("redo-btn");
     u.disabled = !undoStack.length; r.disabled = !redoStack.length;
     u.title = undoStack.length ? "Undo " + undoStack[undoStack.length - 1].label + " (⌘Z)" : "Nothing to undo";
@@ -1922,7 +1975,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
   document.addEventListener("keydown", function (e) {
     if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
     var k = e.key.toLowerCase(); if (k !== "z" && k !== "y") return;
-    if (!canEdit) return;
+    if (!histOn()) return;
     if (typingUnsaved(e.target)) return;   // a box with fresh, unsaved typing undoes its own text first
     e.preventDefault();
     var el = e.target;   // leave a task's own box so the refreshed row shows; the add box keeps the cursor
@@ -1931,7 +1984,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
   });
   document.addEventListener("beforeinput", function (e) {   // Undo / Redo from the browser's Edit menu
     if (e.inputType !== "historyUndo" && e.inputType !== "historyRedo") return;
-    if (!canEdit || typingUnsaved(e.target)) return;
+    if (!histOn() || typingUnsaved(e.target)) return;
     e.preventDefault();
     if (e.inputType === "historyRedo") redo(); else undo();
   });
@@ -2237,6 +2290,9 @@ body:not([data-tab="finance"]) .fin { display: none; }
   var MFLAG = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 13V1.8M3 2h7.5l-1.6 2.6L10.5 7.2H3"/></svg>';
   function mailTitle(m) { var p = mailPrefs[m.id]; return (p && p.title) || m.title || m.subject || "Email"; }
   function setPref(id, patch) {
+    var was = mailPrefs[id] || {}, back = {};
+    Object.keys(patch).forEach(function (k) { back[k] = k in was ? was[k] : DEL; });
+    histAdd(("flag" in patch ? (patch.flag ? "flag " : "unflag ") : "title" in patch ? "rename " : "move ") + "email", function () { setPref(id, back); renderMail(); }, function () { setPref(id, patch); renderMail(); });
     var p = mailPrefs[id] = Object.assign({}, mailPrefs[id] || {}, patch);
     Object.keys(patch).forEach(function (k) { if (patch[k] === DEL) delete p[k]; });
     var out = { updatedAt: Date.now() };
@@ -2478,6 +2534,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
   }
   function restoreMail(m) {
     var prev = mailHidden[m.id];
+    histAdd("show “" + (m.title || "email").slice(0, 40) + "” again", function () { hideMail(m); }, function () { restoreMail(m); });
     if (lastHidden && lastHidden.id === m.id) { lastHidden = null; $("mail-undo").hidden = true; clearTimeout(undoTimer); }
     delete mailHidden[m.id]; renderMail();
     col.firestore.collection("emailsHidden").doc(m.id).delete().catch(function (e) {
@@ -2506,6 +2563,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
     setTimeout(done, 400);
   }
   function hideMail(m) {
+    histAdd("hide “" + (m.title || "email").slice(0, 40) + "”", function () { restoreMail(m); }, function () { hideMail(m); });
     mailHidden[m.id] = { lastDate: m.lastDate || 0 };   // hide right away; the database confirms
     collapseMail(m.id);
     renderMail();
@@ -2805,9 +2863,11 @@ body:not([data-tab="finance"]) .fin { display: none; }
   }
   function findSong(id) { return (songs || []).filter(function (x) { return x.id === id; })[0]; }
   function saveSong(id, patch) {
-    var sg = findSong(id); if (sg) Object.assign(sg, patch);
+    var sg = findSong(id);
+    trackPatch("songs", id, patch, "change “" + ((sg && sg.title) || "song").slice(0, 40) + "”", function (p) { saveSong(id, p); renderSongs(); });
+    if (sg) Object.keys(patch).forEach(function (k) { if (patch[k] === DEL) delete sg[k]; else sg[k] = patch[k]; });
     patch.updatedAt = Date.now();
-    return songCol().doc(id).update(patch).catch(denied);
+    return songCol().doc(id).update(toFs(patch)).catch(denied);
   }
   $("song-adder").addEventListener("submit", function (e) {
     e.preventDefault();
@@ -2817,6 +2877,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
     var data = { title: v, stage: 0, order: min - 1000, createdAt: Date.now(), updatedAt: Date.now() };
     var ref = songCol().doc();
     songs = (songs || []).concat([Object.assign({ id: ref.id }, data)]); renderSongs();
+    trackDoc("add “" + v.slice(0, 40) + "”", ref, null, data);
     ref.set(data).catch(denied);
     input.value = "";
   });
@@ -2846,7 +2907,9 @@ body:not([data-tab="finance"]) .fin { display: none; }
     if (e.target.closest(".song-del")) { songConfirm = id; renderSongs(); return; }
     if (e.target.closest(".song-confirm .no")) { songConfirm = null; renderSongs(); return; }
     if (e.target.closest(".song-confirm .yes")) {
+      var gone = shadowOf("songs", id);
       songConfirm = null; songs = (songs || []).filter(function (x) { return x.id !== id; }); renderSongs();
+      if (gone) trackDoc("delete “" + (gone.title || "song").slice(0, 40) + "”", songCol().doc(id), gone, null);
       songCol().doc(id).delete().catch(denied);
       versionsOf(id).forEach(deleteVersion);
     }
@@ -2866,6 +2929,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
     stopMusic();
     songsUnsub = songCol().onSnapshot(function (snap) {
       songs = snap.docs.map(function (d) { return Object.assign({}, d.data(), { id: d.id }); });
+      keepShadow("songs", songs);
       musicOK = true; updateTabs(); renderSongs();
     }, function () { stopMusic(); });   // not on the team list: no Music tab
     filesUnsub = col.firestore.collection("songFiles").onSnapshot(function (snap) {
@@ -3075,9 +3139,11 @@ body:not([data-tab="finance"]) .fin { display: none; }
     $("tab-vlog-n").textContent = list.filter(function (v) { return v.stage !== "uploaded"; }).length || "";
   }
   function saveVlog(id, patch) {
-    var v = findVlog(id); if (v) Object.assign(v, patch);
+    var v = findVlog(id);
+    trackPatch("vlogs", id, patch, "change “" + ((v && v.title) || "vlog").slice(0, 40) + "”", function (p) { saveVlog(id, p); vlRefresh(id); });
+    if (v) Object.keys(patch).forEach(function (k) { if (patch[k] === DEL) delete v[k]; else v[k] = patch[k]; });
     patch.updatedAt = Date.now();
-    return vlCol().doc(id).update(patch).catch(denied);
+    return vlCol().doc(id).update(toFs(patch)).catch(denied);
   }
   function vlRefresh(id) { if (vlNodes[id]) vlNodes[id].key = null; renderVlogs(); }
   $("vlog-adder").addEventListener("submit", function (e) {
@@ -3089,6 +3155,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
     if (eds.length === 1) data.editor = eds[0];   // only one editor on the team: they get it by default
     var ref = vlCol().doc();
     vlogs = (vlogs || []).concat([Object.assign({ id: ref.id }, data)]); renderVlogs();
+    trackDoc("add “" + t.slice(0, 40) + "”", ref, null, data);
     ref.set(data).catch(denied);
     input.value = "";
   });
@@ -3139,9 +3206,10 @@ body:not([data-tab="finance"]) .fin { display: none; }
     if (e.target.closest(".vl-del")) { vlConfirm = id; vlRefresh(id); return; }
     if (e.target.closest(".song-confirm .no")) { vlConfirm = null; vlRefresh(id); return; }
     if (e.target.closest(".song-confirm .yes")) {
+      var vgone = shadowOf("vlogs", id);
       vlConfirm = null; vlogs = vlogs.filter(function (x) { return x.id !== id; }); renderVlogs();
-      vlCol().doc(id).delete().catch(denied);
-      if (v.thumbPath) try { firebase.storage().ref(v.thumbPath).delete().catch(function () {}); } catch (x) {}
+      if (vgone) trackDoc("delete “" + (vgone.title || "vlog").slice(0, 40) + "”", vlCol().doc(id), vgone, null);
+      vlCol().doc(id).delete().catch(denied);   // the thumbnail stays in storage so Undo can bring it back
     }
   });
   vlBox.addEventListener("submit", function (e) {
@@ -3184,8 +3252,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
       }).then(function (snap) { return snap.ref.getDownloadURL(); }).then(function (url) {
         delete vlBusy[id];
         return saveVlog(id, { thumb: url, thumbPath: path }).then(function () {
-          if (old) try { st.ref(old).delete().catch(function () {}); } catch (x) {}
-          vlRefresh(id);
+          vlRefresh(id);   // the old thumbnail stays in storage so Undo can switch back to it
         });
       }).catch(function (err) {
         delete vlBusy[id]; vlMsg[id] = "Couldn't upload that image" + (err && err.message ? " (" + err.message + ")" : "") + ". Try a JPG or PNG."; vlRefresh(id);
@@ -3474,6 +3541,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
     stopVlogs();
     vlogsUnsub = vlCol().onSnapshot(function (snap) {
       vlogs = snap.docs.map(function (d) { return Object.assign({}, d.data(), { id: d.id }); });
+      keepShadow("vlogs", vlogs);
       vlogOK = true; updateTabs(); renderVlogs();
     }, function () { stopVlogs(); });   // not on the team list: no Vlogs tab
   }
@@ -3764,8 +3832,9 @@ body:not([data-tab="finance"]) .fin { display: none; }
   function deleteVersion(f) {
     if (playingFile === f.id) { songAudio.pause(); songAudio.removeAttribute("src"); playingFile = null; }
     songFiles = songFiles.filter(function (x) { return x.id !== f.id; }); renderSongs();
-    col.firestore.collection("songFiles").doc(f.id).delete().catch(denied);
-    try { firebase.storage().ref(f.path).delete().catch(function () {}); } catch (e) {}
+    var fref = col.firestore.collection("songFiles").doc(f.id), fdata = clone(f); delete fdata.id;
+    trackDoc("delete " + (f.name || "version").slice(0, 40), fref, fdata, null);
+    fref.delete().catch(denied);   // the audio file stays in storage so Undo can bring this version back
   }
   // choosing or dropping a file
   var songFileInput = document.createElement("input");
@@ -4046,15 +4115,19 @@ body:not([data-tab="finance"]) .fin { display: none; }
     if (!title) { $("rm-msg").textContent = "Add a name for the milestone."; $("rm-title").focus(); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { $("rm-msg").textContent = "Pick a date."; return; }
     var colr = col.firestore.collection("roadmap"), data = { title: title, date: date, notes: notes, updatedAt: Date.now() };
-    var p = roadEditing ? colr.doc(roadEditing).update(data) : colr.doc().set(Object.assign({ createdAt: Date.now() }, data));
-    p.catch(denied);
+    var rref = roadEditing ? colr.doc(roadEditing) : colr.doc(), rold = roadEditing ? shadowOf("roadmap", roadEditing) : null;
+    var rnew = Object.assign({ createdAt: (rold && rold.createdAt) || Date.now() }, rold || {}, data);
+    trackDoc((rold ? "edit " : "add ") + "milestone “" + title.slice(0, 40) + "”", rref, rold, rnew);
+    rref.set(rnew).catch(denied);
     if (date.slice(0, 4) !== String(roadYear)) roadYear = +date.slice(0, 4);   // jump to that year
     $("road-pop").hidden = true; roadEditing = null; setHoverMonth(-1);
   });
   $("rm-del").addEventListener("click", function () {
     if (!roadEditing || !canEdit) return;
     var id = roadEditing; $("road-pop").hidden = true; roadEditing = null;
-    col.firestore.collection("roadmap").doc(id).delete().catch(denied);
+    var rgone = shadowOf("roadmap", id), rref = col.firestore.collection("roadmap").doc(id);
+    if (rgone) trackDoc("delete milestone “" + (rgone.title || "").slice(0, 40) + "”", rref, rgone, null);
+    rref.delete().catch(denied);
   });
   $("road-list").addEventListener("click", function (e) {
     var li = e.target.closest("li"); if (!li) return;
@@ -4068,6 +4141,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
     stopRoad();
     roadUnsub = col.firestore.collection("roadmap").onSnapshot(function (snap) {
       roadItems = snap.docs.map(function (d) { return Object.assign({}, d.data(), { id: d.id }); });
+      keepShadow("roadmap", roadItems);
       roadOK = true; updateTabs();
       if ($("road-pop").hidden) renderRoad();   // don't redraw under an open form
       if (calOK) renderCal();   // the calendar list shows which events are on the roadmap
@@ -4111,10 +4185,12 @@ body:not([data-tab="finance"]) .fin { display: none; }
       ev.preventDefault(); ev.stopPropagation();   // email rows are links; don't open the email
       b.disabled = true;
       var ref = col.firestore.collection("roadmap").doc(rid), p;
-      if (on) p = ref.delete();
+      if (on) { var was = shadowOf("roadmap", rid); if (was) trackDoc("take “" + (e.title || "event").slice(0, 40) + "” off the roadmap", ref, was, null); p = ref.delete(); }
       else {
         var notes = [e.time ? fmtTime(e.time) : "", e.location].filter(Boolean).join(" · ");
-        p = ref.set({ title: (e.title || "Event").slice(0, 120), date: e.date, notes: notes.slice(0, 1000), createdAt: Date.now(), updatedAt: Date.now() });
+        var rd = { title: (e.title || "Event").slice(0, 120), date: e.date, notes: notes.slice(0, 1000), createdAt: Date.now(), updatedAt: Date.now() };
+        trackDoc("put “" + (e.title || "event").slice(0, 40) + "” on the roadmap", ref, null, rd);
+        p = ref.set(rd);
       }
       p.catch(function (err) { b.disabled = false; denied(err); });
     });
@@ -4323,6 +4399,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
     stopMeet();
     meetUnsub = meetsRef().onSnapshot(function (snap) {
       meets = snap.docs.map(function (d) { return Object.assign({}, d.data(), { id: d.id }); });
+      keepShadow("meetings", meets);
       if (meetFirst && meets.length) { meetOpen[meetSorted()[0].id] = true; meetFirst = false; }
       meetOK = true; updateTabs(); renderMeet();
     }, function () { stopMeet(); });   // not on the team list: no Meetings tab
@@ -4386,6 +4463,8 @@ body:not([data-tab="finance"]) .fin { display: none; }
       var b = document.createElement("button"); b.type = "button"; b.style.setProperty("--sw", c);
       b.setAttribute("aria-label", "Color " + c); b.setAttribute("aria-pressed", TEAM_COLOR[me] === c ? "true" : "false");
       b.addEventListener("click", function () {
+        var prevC = TEAM_COLOR[me], setC = function (to) { TEAM_COLOR[me] = to; paintTeamColors(); return col.firestore.collection("teamColors").doc(me).set({ color: to, updatedAt: Date.now() }).catch(function () {}); };
+        if (prevC !== c) histAdd("change your color", function () { setC(prevC); }, function () { setC(c); });
         TEAM_COLOR[me] = c; paintTeamColors(); closeColors();
         col.firestore.collection("teamColors").doc(me).set({ color: c, updatedAt: Date.now() }).catch(function () {
           setStatus("Your color shows here, but it couldn't be saved for the team yet.", true);
@@ -4442,6 +4521,11 @@ body:not([data-tab="finance"]) .fin { display: none; }
       ppl.forEach(function (p) {
         var sp = document.createElement("span"); sp.textContent = p.name;
         if (p.team) { sp.className = "tm"; sp.dataset.person = p.name; }
+        if (canEdit) {   // hover a name for an X, in case the AI guessed wrong
+          var x = document.createElement("button"); x.type = "button"; x.className = "ppl-x"; x.dataset.name = p.name;
+          x.setAttribute("aria-label", "Remove " + p.name + " from this meeting"); x.title = "Not in this meeting"; x.innerHTML = XICON;
+          sp.appendChild(x);
+        }
         q(".meet-ppl").appendChild(sp);
       });
     }
@@ -4503,6 +4587,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
     var d = Object.assign({ title: "", date: ymdLocal(now), time: pad(now.getHours()) + ":" + pad(now.getMinutes()), notes: "", createdAt: Date.now(), updatedAt: Date.now() }, fields || {});
     meetOpen[ref.id] = true;
     (meets = meets || []).push(Object.assign({ id: ref.id }, d)); renderMeet();
+    if (!fields) trackDoc("add a meeting", ref, null, d);
     return ref.set(d).then(function () { return ref.id; }, function (e) { denied(e); throw e; });
   }
   $("meet-new").addEventListener("click", function () {
@@ -4514,6 +4599,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
       delete meetSaveT[id + field];
       if (field === "date" && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
       var p = {}; p[field] = value; p.updatedAt = Date.now();
+      trackPatch("meetings", id, p, "edit meeting " + field, function (q) { q.updatedAt = Date.now(); meetsRef().doc(id).update(toFs(q)).catch(denied); });
       meetsRef().doc(id).update(p).catch(denied);
     }, field === "notes" || field === "title" ? 600 : 50);
   }
@@ -4539,12 +4625,23 @@ body:not([data-tab="finance"]) .fin { display: none; }
       if (meetOpen[id]) growMeet(card.querySelector(".meet-notes"));
       return;
     }
+    var px = e.target.closest(".ppl-x");
+    if (px) {   // take a wrong guess off the list of who was there
+      var key = px.dataset.name.toLowerCase();
+      var left = (m.people || []).filter(function (n) { n = String(n || "").trim(); var t = TEAM_ALIAS[n.split(/\s+/)[0].toLowerCase()]; return (t || n).toLowerCase() !== key; });
+      var pp = { people: left, updatedAt: Date.now() };
+      trackPatch("meetings", id, pp, "remove " + px.dataset.name + " from a meeting", function (q2) { q2.updatedAt = Date.now(); meetsRef().doc(id).update(toFs(q2)).catch(denied); });
+      m.people = left; fillMeet(card, m);
+      meetsRef().doc(id).update(pp).catch(denied);
+      return;
+    }
     if (e.target.closest(".meet-del")) { meetOpen[id] = true; fillMeet(card, m); card.querySelector(".meet-confirm").hidden = false; return; }
     if (e.target.closest(".meet-confirm .no")) { card.querySelector(".meet-confirm").hidden = true; return; }
     if (e.target.closest(".meet-confirm .yes")) {
       card.style.transition = "opacity .2s"; card.style.opacity = "0";
-      setTimeout(function () { meetsRef().doc(id).delete().catch(denied); }, 180);
-      if (m.audioPath) try { firebase.storage().ref(m.audioPath).delete().catch(function () {}); } catch (x) {}
+      var mgone = shadowOf("meetings", id);
+      if (mgone) trackDoc("delete meeting “" + (mgone.title || "untitled").slice(0, 40) + "”", meetsRef().doc(id), mgone, null);
+      setTimeout(function () { meetsRef().doc(id).delete().catch(denied); }, 180);   // a saved recording stays in storage so Undo can bring it back
       return;
     }
     if (e.target.closest(".meet-keep")) { keepChoice(id, true); return; }
@@ -4874,6 +4971,18 @@ body:not([data-tab="finance"]) .fin { display: none; }
   var finPeople = {}, finPeopleUnsub = null, finGiveMenu = null;
   var finOK = false, finUnsub = null, finAccUnsub = null, pays = [], finMembers = [], finDraft = null, finEditing = null, finFresh = null, finJustIn = null, finMail = null;
   var finPeriod = "month";
+  // Every Finances change goes on the same undo / redo list as tasks (arrows at the top, ⌘Z and ⌘⇧Z).
+  // ops: { ref, set } writes a whole doc, { ref, upd } changes some fields, { ref, del: true } deletes.
+  function finData(x) { var d = Object.assign({}, x); delete d.id; return d; }
+  function finRun(ops) {
+    var bt = col.firestore.batch();
+    ops.forEach(function (o) { if (o.del) bt.delete(o.ref); else if (o.upd) bt.update(o.ref, o.upd); else bt.set(o.ref, o.set); });
+    return bt.commit().catch(function () { setStatus("Couldn't save that change. Try again in a moment.", true); });
+  }
+  function finDo(label, doOps, undoOps) {
+    remember({ label: label, undo: { type: "fin", ops: undoOps }, redo: { type: "fin", ops: doOps } });
+    return finRun(doOps);
+  }
   try { finPeriod = localStorage.getItem("fin-period") || "month"; } catch (e) {}
   var PAY_CATS_OUT = ["Editing", "Production", "Mixing & Mastering", "Musicians", "Crew", "Management", "Marketing & Ads", "Travel", "Gear", "Software", "Fees", "Other"];
   var PAY_CATS_IN = ["Show fee", "Streaming & Royalties", "Brand deal", "Merch", "Sync & Licensing", "Production work", "Other"];
@@ -4887,7 +4996,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
     stopFin();
     finUnsub = paysRef().onSnapshot(function (snap) {
       pays = snap.docs.map(function (d) { return Object.assign({}, d.data(), { id: d.id }); });
-      finOK = true; updateTabs(); renderFin();
+      finOK = true; updateTabs(); renderFin(); paintHist();
     }, function () { stopFin(); });   // not allowed: no Finances tab
     if (isFinOwner()) finAccUnsub = finAccRef().onSnapshot(function (d) {
       finMembers = (d.exists && d.data() && d.data().emails) || []; renderFinMembers();
@@ -4905,7 +5014,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
   }
   function stopFin() {
     [finUnsub, finAccUnsub, finPeopleUnsub, finRevUnsub, bankUnsub].forEach(function (u) { if (u) { try { u(); } catch (e) {} } });
-    finUnsub = finAccUnsub = finPeopleUnsub = finRevUnsub = bankUnsub = null; bankInfo = null; finPeople = {}; reviews = []; pays = []; finMembers = []; finOK = false; updateTabs();
+    finUnsub = finAccUnsub = finPeopleUnsub = finRevUnsub = bankUnsub = null; bankInfo = null; finPeople = {}; reviews = []; pays = []; finMembers = []; finOK = false; updateTabs(); paintHist();
   }
   function money(n, cur) {
     n = +n || 0;
@@ -5032,6 +5141,11 @@ body:not([data-tab="finance"]) .fin { display: none; }
   $("fin-give").addEventListener("click", function (e) { e.stopPropagation(); if (finGiveMenu) closeGiveMenu(); else openGiveMenu(); });
   document.addEventListener("click", function (e) { if (finGiveMenu && !e.target.closest(".pick-menu")) closeGiveMenu(); });
   window.addEventListener("resize", closeGiveMenu);
+  function memberChange(label, list) {
+    var before = finMembers.slice();
+    remember({ label: label, undo: { type: "fn", run: function () { return saveMembers(before); } }, redo: { type: "fn", run: function () { return saveMembers(list); } } });
+    return saveMembers(list);
+  }
   function saveMembers(list) {
     return finAccRef().set({ emails: list, updatedAt: Date.now() }).catch(function () { $("fin-add-msg").textContent = "Couldn't save that. Try again in a moment."; });
   }
@@ -5045,11 +5159,11 @@ body:not([data-tab="finance"]) .fin { display: none; }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { msg.textContent = "That doesn't look like an email address."; return; }
     if (em === FIN_OWNER || finMembers.indexOf(em) >= 0) { msg.textContent = "They already have access."; return; }
     msg.textContent = ""; $("fin-add-email").value = ""; $("fin-add").hidden = true;
-    saveMembers(finMembers.concat([em]));
+    memberChange("give " + (finNameOf(em) || em) + " Finances access", finMembers.concat([em]));
   });
   $("fin-members").addEventListener("click", function (e) {
     var b = e.target.closest("[data-rm]"); if (!b) return;
-    saveMembers(finMembers.filter(function (m) { return m !== b.dataset.rm; }));
+    memberChange("remove " + (finNameOf(b.dataset.rm) || b.dataset.rm) + " from Finances", finMembers.filter(function (m) { return m !== b.dataset.rm; }));
   });
   $("fin-period").addEventListener("click", function (e) {
     var b = e.target.closest("button"); if (!b) return;
@@ -5168,23 +5282,26 @@ body:not([data-tab="finance"]) .fin { display: none; }
     var rec = { dir: "out", amount: total, currency: "USD", date: ymd(new Date()), status: "done",
       who: b.slice(0, 80), what: items.length + (items.length === 1 ? " charge" : " charges") + (items[0].date ? ", " + fmtDay(items[0].date) + (items.length > 1 && items[items.length - 1].date !== items[0].date ? " to " + fmtDay(items[items.length - 1].date) : "") : ""),
       category: cat.slice(0, 40), method: "Card", due: "", project: "", notes: "", raw: "", items: items, createdAt: now, updatedAt: now, by: ((user && user.email) || "").slice(0, 120) };
-    var bt = col.firestore.batch(), ref = paysRef().doc();
-    bt.set(ref, rec);
-    rows.forEach(function (r) { bt.delete(revRef().doc(r.id)); });
+    var ref = paysRef().doc();
     finFresh = ref.id; clearFinNote();
-    bt.commit().catch(function () { setStatus("Couldn't add those charges. Try again in a moment.", true); });
+    finDo("add " + b.slice(0, 40) + " as one payment",
+      [{ ref: ref, set: rec }].concat(rows.map(function (r) { return { ref: revRef().doc(r.id), del: true }; })),
+      [{ ref: ref, del: true }].concat(rows.map(function (r) { return { ref: revRef().doc(r.id), set: finData(r) }; })));
   }
   $("fin-review").addEventListener("click", function (e) {
     var btn = e.target.closest("button"); if (!btn) return;
     var sec = btn.closest(".rev"), b = sec && sec.dataset.batch, act = btn.dataset.act;
     if (act === "yes" || act === "no") {
       var id = btn.closest(".rev-row").dataset.id, r = reviews.filter(function (x) { return x.id === id; })[0]; if (!r) return;
-      var v = r.decision === act ? "" : act;
+      var v = r.decision === act ? "" : act, was = r.decision || "";
       r.decision = v; renderReview();   // show it right away; the database catches up
-      revRef().doc(id).update({ decision: v }).catch(function () { setStatus("Couldn't save that. Try again.", true); });
+      finDo((v === "yes" ? "check " : v === "no" ? "cross out " : "clear ") + (r.who || "charge").slice(0, 40), [{ ref: revRef().doc(id), upd: { decision: v } }], [{ ref: revRef().doc(id), upd: { decision: was } }]);
     } else if (act === "all") {
-      reviews.filter(function (r) { return (r.batch || "Charges") === b && !r.decision; }).forEach(function (r) { r.decision = "yes"; revRef().doc(r.id).update({ decision: "yes" }).catch(function () {}); });
+      var open = reviews.filter(function (r) { return (r.batch || "Charges") === b && !r.decision; });
+      if (!open.length) return;
+      open.forEach(function (r) { r.decision = "yes"; });
       renderReview();
+      finDo("check all in " + b.slice(0, 40), open.map(function (r) { return { ref: revRef().doc(r.id), upd: { decision: "yes" } }; }), open.map(function (r) { return { ref: revRef().doc(r.id), upd: { decision: "" } }; }));
     } else if (act === "group") {
       groupReview(b);
     } else if (act === "discard") {
@@ -5193,10 +5310,9 @@ body:not([data-tab="finance"]) .fin { display: none; }
         setTimeout(function () { if (btn.isConnected) { btn.classList.remove("sure"); btn.textContent = "Discard list"; } }, 3000);
         return;
       }
-      var bt = col.firestore.batch();
-      reviews.filter(function (r) { return (r.batch || "Charges") === b; }).forEach(function (r) { bt.delete(revRef().doc(r.id)); });
+      var gone = reviews.filter(function (r) { return (r.batch || "Charges") === b; });
       clearFinNote();
-      bt.commit().catch(function () { setStatus("Couldn't discard that list.", true); });
+      finDo("discard " + b.slice(0, 40), gone.map(function (r) { return { ref: revRef().doc(r.id), del: true }; }), gone.map(function (r) { return { ref: revRef().doc(r.id), set: finData(r) }; }));
     }
   });
 
@@ -5286,7 +5402,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
     if (Array.isArray(d.items) && d.items.length) rec.items = d.items.slice(0, 200);   // keep grouped charges when editing
     var ref = finEditing ? paysRef().doc(finEditing) : paysRef().doc();
     finFresh = ref.id; closeDraft();
-    ref.set(rec).catch(function () { setStatus("Couldn't save that payment. Check your connection and try again.", true); });
+    finDo((old ? "edit " : "add ") + "payment" + (rec.who ? " for " + rec.who.slice(0, 40) : ""), [{ ref: ref, set: rec }], old ? [{ ref: ref, set: finData(old) }] : [{ ref: ref, del: true }]);
   });
   $("fin-text").addEventListener("input", function () { this.style.height = "auto"; this.style.height = Math.min(this.scrollHeight, 160) + "px"; });
   $("fin-text").addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("fin-quick").requestSubmit ? $("fin-quick").requestSubmit() : $("fin-go").click(); } });
@@ -5345,7 +5461,8 @@ body:not([data-tab="finance"]) .fin { display: none; }
       var nowDone = p.status === "pending", patch = { status: nowDone ? "done" : "pending", updatedAt: Date.now() };
       if (nowDone) patch.date = ymd(new Date());   // the money moved today
       if (nowDone && p.dir === "in") finJustIn = id;
-      paysRef().doc(id).update(patch).catch(function () { setStatus("Couldn't update that payment.", true); });
+      var back = {}; Object.keys(patch).forEach(function (k) { back[k] = p[k] === undefined ? "" : p[k]; });
+      finDo((nowDone ? (p.dir === "in" ? "money in from " : "paid ") : "reopen ") + (p.who || "payment").slice(0, 40), [{ ref: paysRef().doc(id), upd: patch }], [{ ref: paysRef().doc(id), upd: back }]);
       return;
     }
     if (b.dataset.act === "del") {
@@ -5354,7 +5471,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
         setTimeout(function () { if (b.isConnected) { b.classList.remove("sure"); b.innerHTML = TRASH; } }, 3000);
         return;
       }
-      paysRef().doc(id).delete().catch(function () { setStatus("Couldn't delete that payment.", true); });
+      finDo("delete payment" + (p.who ? " for " + p.who.slice(0, 40) : ""), [{ ref: paysRef().doc(id), del: true }], [{ ref: paysRef().doc(id), set: finData(p) }]);
     }
   });
   $("fin-csv").addEventListener("click", function () {
