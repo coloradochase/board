@@ -1128,6 +1128,37 @@ body:not([data-tab="finance"]) .fin { display: none; }
 .pay-items li small { color: var(--muted); }
 .pay-items li b { font: 500 13px var(--mono); font-variant-numeric: tabular-nums; }
 @media (max-width: 600px) { .rev-row { grid-template-columns: minmax(0, 1fr) auto auto auto; } .rev-d { display: none; } .pay-items li { padding-right: 8px; padding-left: 8px; } }
+.fin-bank { background: var(--sheet); border: 1px solid var(--line); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 14px; animation: ph-in .2s ease-out; }
+.bank-intro { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; align-items: start; }
+.bank-ic { grid-row: span 3; width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; background: color-mix(in srgb, var(--wait) 14%, transparent); color: var(--wait); }
+.bank-ic svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.bank-intro b { font: 700 18px var(--display); }
+.bank-intro p { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.5; max-width: 620px; }
+.bank-intro ul { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--muted); }
+.bank-intro li::before { content: "✓ "; color: var(--in); font-weight: 700; }
+.bank-go { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; font: 600 14px var(--body); color: #fff; background: var(--wait); border: 0; border-radius: 999px; padding: 10px 20px; cursor: pointer; transition: filter .15s, transform .15s; }
+.bank-go:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.bank-go svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+.bank-go[disabled] { opacity: .6; cursor: default; transform: none; }
+.bank-msg { margin: 0; font-size: 13px; color: var(--muted); min-height: 0; }
+.bank-msg.err { color: var(--urgent); }
+.bank-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.bank-list li { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px 10px 14px; }
+.bank-list li b { font-weight: 600; }
+.bank-list li small { color: var(--muted); font-size: 12px; }
+.bank-list li .sp { flex: 1; }
+.bank-st { font: 600 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; border-radius: 999px; padding: 2px 8px; color: var(--in); background: color-mix(in srgb, var(--in) 14%, transparent); }
+.bank-st.importing { color: var(--wait); background: color-mix(in srgb, var(--wait) 14%, transparent); }
+.bank-st.login, .bank-st.error { color: var(--urgent); background: color-mix(in srgb, var(--urgent) 14%, transparent); }
+.bank-list button, .bank-f button { font: 600 12.5px var(--body); color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; cursor: pointer; }
+.bank-list button:hover, .bank-f button:hover { color: var(--ink); border-color: var(--accent); }
+.bank-list button.sure { color: #fff; background: var(--urgent); border-color: var(--urgent); }
+.bank-f { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+.bank-f .sp { flex: 1; }
+.bank-tip { font-size: 12.5px; color: var(--muted); margin: 0; }
+.bank-tip q { color: var(--ink); }
+.fin-acc-btn.bank-on svg { color: var(--in); }
+@media (prefers-reduced-motion: reduce) { .fin-bank, .bank-go { animation: none; transition: none; } }
 @media (prefers-reduced-motion: reduce) { .rev, .pay-items, .rev-row button { animation: none; transition: none; } }
 @media (prefers-reduced-motion: reduce) { .pay.fresh, .pay.just-in, .pay.just-in .pay-amt, .pay-form, .fin-share { animation: none; } .fin-go.busy::after { animation: none; } }
 /* ===== end Finances ===== */
@@ -1446,8 +1477,10 @@ body:not([data-tab="finance"]) .fin { display: none; }
       <span class="fin-shared" id="fin-shared" hidden>Shared with you by Chase</span>
       <span class="sp"></span>
       <div class="fin-seg" id="fin-period" role="group" aria-label="Time period"><button type="button" data-p="month">This month</button><button type="button" data-p="year">This year</button><button type="button" data-p="all">All time</button></div>
+      <button type="button" class="fin-acc-btn" id="fin-bank-btn" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5L12 4l9 5.5M4.5 10v8M9 10v8M15 10v8M19.5 10v8M3 20.5h18"/></svg><span id="fin-bank-lbl">Connect bank</span></button>
       <button type="button" class="fin-acc-btn" id="fin-acc-btn" aria-expanded="false" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6" cy="5.2" r="2.4"/><path d="M1.6 13c.5-2.3 2.2-3.6 4.4-3.6s3.9 1.3 4.4 3.6M11 3.4a2.3 2.3 0 0 1 0 4.2M12.6 9.6c1 .5 1.6 1.6 1.8 3.4"/></svg>Access <i id="fin-acc-n"></i></button>
     </div>
+    <div class="fin-bank" id="fin-bank" hidden></div>
     <div class="fin-share" id="fin-share" hidden>
       <div class="fin-share-h"><b>Who can see Finances</b><span>Only you and the people here. They sign in to the dashboard with Google using this email.</span></div>
       <div class="fin-members" id="fin-members"></div>
@@ -4862,13 +4895,17 @@ body:not([data-tab="finance"]) .fin { display: none; }
     finRevUnsub = revRef().onSnapshot(function (snap) {
       reviews = snap.docs.map(function (d) { return Object.assign({}, d.data(), { id: d.id }); }); renderReview();
     }, function () {});
+    if (isFinOwner()) bankUnsub = col.firestore.collection("finance").doc("bank").onSnapshot(function (d) {
+      bankInfo = (d.exists && d.data()) || null; renderBank();
+    }, function () {});
+    renderBank();
     if (isFinOwner()) finPeopleUnsub = col.firestore.collection("finance").doc("people").onSnapshot(function (d) {
       finPeople = (d.exists && d.data()) || {}; renderFinMembers();
     }, function () {});
   }
   function stopFin() {
-    [finUnsub, finAccUnsub, finPeopleUnsub, finRevUnsub].forEach(function (u) { if (u) { try { u(); } catch (e) {} } });
-    finUnsub = finAccUnsub = finPeopleUnsub = finRevUnsub = null; finPeople = {}; reviews = []; pays = []; finMembers = []; finOK = false; updateTabs();
+    [finUnsub, finAccUnsub, finPeopleUnsub, finRevUnsub, bankUnsub].forEach(function (u) { if (u) { try { u(); } catch (e) {} } });
+    finUnsub = finAccUnsub = finPeopleUnsub = finRevUnsub = bankUnsub = null; bankInfo = null; finPeople = {}; reviews = []; pays = []; finMembers = []; finOK = false; updateTabs();
   }
   function money(n, cur) {
     n = +n || 0;
@@ -5024,6 +5061,79 @@ body:not([data-tab="finance"]) .fin { display: none; }
     finPeriod = b.dataset.p; try { localStorage.setItem("fin-period", finPeriod); } catch (x) {}
     renderFin();
   });
+  // ---------- Bank connection (Plaid, read-only). Chase only; the keys and bank tokens stay inside the Apps Script ----------
+  var bankInfo = null, bankUnsub = null, bankBusy = false;
+  var BANKIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5L12 4l9 5.5M4.5 10v8M9 10v8M15 10v8M19.5 10v8M3 20.5h18"/></svg>';
+  function agoShort(ms) { var m = Math.round((Date.now() - ms) / 60000); return m < 2 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " days ago"; }
+  function bankMsg(t, err) { var m = $("bank-msg"); if (m) { m.textContent = t || ""; m.classList.toggle("err", !!err); } }
+  function renderBank() {
+    var on = isFinOwner();
+    $("fin-bank-btn").hidden = !on; if (!on) { $("fin-bank").hidden = true; return; }
+    var banks = (bankInfo && bankInfo.banks) || [];
+    $("fin-bank-btn").classList.toggle("bank-on", banks.length > 0);
+    $("fin-bank-lbl").textContent = banks.length ? "Bank" : "Connect bank";
+    if ($("fin-bank").hidden) return;
+    var keep = $("bank-msg") ? [$("bank-msg").textContent, $("bank-msg").classList.contains("err")] : ["", false];
+    var ST = { ok: "Up to date", importing: "Importing", login: "Sign in again", error: "Problem syncing" };
+    $("fin-bank").innerHTML = banks.length ?
+      '<ul class="bank-list">' + banks.map(function (b) {
+        var st = b.status || "ok";
+        return '<li data-id="' + esc(b.id) + '"><span class="bank-ic" style="width:34px;height:34px;border-radius:10px">' + BANKIC + '</span><div><b>' + esc(b.name) + '</b> <span class="bank-st ' + esc(st) + '">' + (ST[st] || st) + '</span><br><small>' +
+          esc((b.accounts || []).map(function (a) { return a.name + (a.mask ? " ••" + a.mask : ""); }).join(" · ")) + '</small></div><span class="sp"></span>' +
+          (st === "login" ? '<button type="button" data-act="fix">Sign in again</button>' : '') + '<button type="button" data-act="remove">Disconnect</button></li>';
+      }).join("") + '</ul><div class="bank-f"><span>' + (bankInfo.lastSync ? "Updated " + agoShort(bankInfo.lastSync) : "Waiting for the first import") + '. Charges refresh every few hours.</span><span class="sp"></span>' +
+        '<button type="button" data-act="sync">Refresh now</button><button type="button" data-act="add">+ Add another bank</button></div>' +
+        '<p class="bank-tip">Then ask Claude things like <q>find all the expenses from Orlando</q>. They land in a To review list here for your check or X.</p><p class="bank-msg" id="bank-msg"></p>'
+      : '<div class="bank-intro"><span class="bank-ic">' + BANKIC + '</span><b>Connect your bank</b>' +
+        '<p>Sign in to your bank or card through Plaid, the secure service apps like Venmo use. You do this once. After that Claude can find charges for you, like everything from the Orlando trip, and send them here for your check or X.</p>' +
+        '<ul><li>Read-only: nothing here can move money</li><li>Your bank password goes to your bank, never to this site</li><li>Only you can see it</li><li>Disconnect any time</li></ul></div>' +
+        '<button type="button" class="bank-go" data-act="add">' + BANKIC.replace('viewBox', 'width="18" height="18" viewBox') + 'Connect with Plaid</button><p class="bank-msg" id="bank-msg"></p>';
+    bankMsg(keep[0], keep[1]);
+  }
+  function loadPlaid() {
+    if (window.Plaid) return Promise.resolve();
+    return new Promise(function (res, rej) {
+      var sc = document.createElement("script"); sc.src = "https://cdn.plaid.com/link/v2/stable/link-initialize.js";
+      sc.onload = res; sc.onerror = function () { rej(new Error("Plaid didn't load. Check your connection.")); };
+      document.head.appendChild(sc);
+    });
+  }
+  function bankLink(fixId) {
+    if (bankBusy) return; bankBusy = true; bankMsg("Opening Plaid…");
+    calPost({ action: "plaidLink", id: fixId || "" }).then(function (r) {
+      if (!r || !r.ok) throw new Error(r && r.needsKeys ? "Plaid isn't set up yet. Ask Claude to finish the setup." : (r && r.error) || "Couldn't reach the bank service.");
+      return loadPlaid().then(function () {
+        var h = window.Plaid.create({ token: r.link_token,
+          onSuccess: function (pub, meta) {
+            if (fixId) { bankMsg("Signed back in. Refreshing…"); calPost({ action: "plaidSync" }).then(function () { bankMsg("Up to date."); }, function () {}); return; }
+            var inst = (meta && meta.institution && meta.institution.name) || "your bank";
+            bankMsg("Connected to " + inst + ". Importing the last 12 months of charges. This can take a few minutes.");
+            calPost({ action: "plaidExchange", public_token: pub, institution: inst, accounts: ((meta && meta.accounts) || []).map(function (a) { return { name: a.name, mask: a.mask }; }) })
+              .then(function (x) { bankMsg(x && x.ok ? "Connected to " + inst + ". New charges keep coming in every few hours." : "Couldn't finish connecting: " + ((x && x.error) || "try again"), !(x && x.ok)); })
+              .catch(function () { bankMsg("Couldn't finish connecting. Try again.", true); });
+          },
+          onExit: function (err) { bankMsg(err ? "Plaid closed: " + (err.display_message || err.error_message || "try again") : "", !!err); }
+        });
+        h.open();
+      });
+    }).catch(function (e) { bankMsg(e.message, true); }).then(function () { bankBusy = false; });
+  }
+  $("fin-bank-btn").addEventListener("click", function () {
+    var open = $("fin-bank").hidden; $("fin-bank").hidden = !open; this.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) renderBank();
+  });
+  $("fin-bank").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    var li = b.closest("li"), id = li && li.dataset.id;
+    if (b.dataset.act === "add") bankLink("");
+    else if (b.dataset.act === "fix") bankLink(id);
+    else if (b.dataset.act === "sync") { bankMsg("Checking for new charges…"); calPost({ action: "plaidSync" }).then(function (r) { bankMsg(r && r.ok ? "Up to date." : "Couldn't refresh: " + ((r && r.error) || "try again"), !(r && r.ok)); }, function () { bankMsg("Couldn't refresh. Try again.", true); }); }
+    else if (b.dataset.act === "remove") {
+      if (!b.classList.contains("sure")) { b.classList.add("sure"); b.textContent = "Disconnect? Click again"; setTimeout(function () { if (b.isConnected) { b.classList.remove("sure"); b.textContent = "Disconnect"; } }, 3000); return; }
+      bankMsg("Disconnecting…"); calPost({ action: "plaidRemove", id: id }).then(function () { bankMsg("Disconnected."); }, function () { bankMsg("Couldn't disconnect. Try again.", true); });
+    }
+  });
+
   // ---------- Charges to review (added by Claude from bank data): check or X, then add the checked ones as one payment ----------
   var reviews = [], finRevUnsub = null, finOpenItems = {};
   var CHECK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';

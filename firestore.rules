@@ -182,6 +182,15 @@ service cloud.firestore {
       allow read: if isFinanceOwner();
       allow write: if false;
     }
+    // Bank connection (Plaid): which banks are linked, and their transactions. Only Chase can read them; only the script writes them.
+    match /finance/bank {
+      allow read: if isFinanceOwner();
+      allow write: if false;
+    }
+    match /bankTx/{txId} {
+      allow read: if isFinanceOwner();
+      allow write: if false;
+    }
     match /payments/{payId} {
       allow read, delete: if isFinance();
       allow create, update: if isFinance() && validPayment(request.resource.data);
