@@ -187,7 +187,7 @@ service cloud.firestore {
       allow create, update: if isFinance() && validPayment(request.resource.data);
     }
     function validPayment(d) {
-      return d.keys().hasOnly(['dir', 'amount', 'currency', 'date', 'who', 'what', 'category', 'method', 'status', 'due', 'project', 'notes', 'raw', 'src', 'createdAt', 'updatedAt', 'by'])
+      return d.keys().hasOnly(['dir', 'amount', 'currency', 'date', 'who', 'what', 'category', 'method', 'status', 'due', 'project', 'notes', 'raw', 'src', 'items', 'createdAt', 'updatedAt', 'by'])
         && d.dir in ['out', 'in']
         && d.amount is number && d.amount >= 0 && d.amount < 1000000000
         && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
@@ -202,7 +202,28 @@ service cloud.firestore {
         && (!('notes' in d) || (d.notes is string && d.notes.size() <= 2000))
         && (!('raw' in d) || (d.raw is string && d.raw.size() <= 1000))
         && (!('src' in d) || (d.src is string && d.src.size() <= 300 && d.src.matches('^https://mail[.]google[.]com/.*')))
+        && (!('items' in d) || (d.items is list && d.items.size() <= 200))
         && (!('by' in d) || (d.by is string && d.by.size() <= 120));
+    }
+    // Charges waiting for Chase's check or X (added by Claude from bank data), grouped into one payment once reviewed.
+    match /payReview/{revId} {
+      allow read, delete: if isFinance();
+      allow create: if isFinance() && validReview(request.resource.data);
+      allow update: if isFinance()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['decision'])
+        && request.resource.data.decision in ['', 'yes', 'no'];
+    }
+    function validReview(d) {
+      return d.keys().hasOnly(['batch', 'date', 'who', 'what', 'amount', 'currency', 'category', 'source', 'decision', 'createdAt'])
+        && d.batch is string && d.batch.size() > 0 && d.batch.size() <= 80
+        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.amount is number && d.amount >= 0 && d.amount < 1000000000
+        && d.decision in ['', 'yes', 'no']
+        && (!('who' in d) || (d.who is string && d.who.size() <= 120))
+        && (!('what' in d) || (d.what is string && d.what.size() <= 200))
+        && (!('currency' in d) || (d.currency is string && d.currency.matches('^[A-Z]{3}$')))
+        && (!('category' in d) || (d.category is string && d.category.size() <= 40))
+        && (!('source' in d) || (d.source is string && d.source.size() <= 80));
     }
 
     // The team list itself is private; only the rules above read it.
