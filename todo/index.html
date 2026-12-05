@@ -1684,9 +1684,10 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     };
     if (now) run(); else noteTimers[id] = setTimeout(run, 700);
   }
-  var peopleBox = $("people");
+  var peopleBox = $("people"), myBox = $("people-me");   // myBox: your own list, shown at the top
   peopleBox.addEventListener("click", onClick);
-  [openList, doneList, peopleBox].forEach(function (list) {
+  myBox.addEventListener("click", onClick);
+  [openList, doneList, peopleBox, myBox].forEach(function (list) {
     list.addEventListener("change", function (e) {   // assign pulldown
       var sel = e.target.closest(".assign select"); if (!sel) return;
       var li = sel.closest(".item"), t = li && find(li.dataset.id); if (!t || !canEdit) return;
@@ -1853,7 +1854,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     if (d.target !== d.startIdx) write(d.id, { order: orderFor(groupList(d.id), d.target, d.id) });
     else render();
   }
-  [openList, peopleBox].forEach(function (box) {
+  [openList, peopleBox, myBox].forEach(function (box) {
     box.addEventListener("pointerdown", onDragStart);
     box.addEventListener("pointermove", onDragMove);
     box.addEventListener("pointerup", endDrag);
@@ -4037,7 +4038,9 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
       b.setAttribute("aria-label", "Color " + c); b.setAttribute("aria-pressed", TEAM_COLOR[me] === c ? "true" : "false");
       b.addEventListener("click", function () {
         TEAM_COLOR[me] = c; paintTeamColors(); closeColors();
-        col.firestore.collection("teamColors").doc(me).set({ color: c, updatedAt: Date.now() }).catch(denied);
+        col.firestore.collection("teamColors").doc(me).set({ color: c, updatedAt: Date.now() }).catch(function () {
+          setStatus("Your color shows here, but it couldn't be saved for the team yet.", true);
+        });
       });
       colorPop.appendChild(b);
     });
