@@ -1037,6 +1037,8 @@ body:not([data-tab="finance"]) .fin { display: none; }
 @keyframes pay-in { 0% { opacity: 0; transform: translateY(-8px) scale(.98); background: color-mix(in srgb, var(--accent) 22%, transparent); } 60% { opacity: 1; transform: none; } }
 .pay-amt { font: 700 16px var(--mono); font-variant-numeric: tabular-nums; min-width: 78px; }
 .pay.in .pay-amt { color: var(--in); transition: color .5s; }
+#fin-people .pay.out .pay-amt { color: var(--urgent, #e5534b); }   /* Who you paid: red */
+#fin-people .pay.in .pay-amt { color: var(--in); }   /* Who paid you: green */
 .pay.in.pending { background: color-mix(in srgb, var(--wait) 10%, transparent); box-shadow: inset 3px 0 0 var(--wait); }
 .pay.in.pending .pay-amt { color: var(--wait); }
 .pay-tag { display: inline-block; font: 600 10px var(--mono); letter-spacing: .06em; text-transform: uppercase; border-radius: 999px; padding: 1px 7px; margin-right: 6px; vertical-align: 1px; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
