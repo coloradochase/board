@@ -182,7 +182,7 @@ service cloud.firestore {
       allow create, update: if isFinance() && validPayment(request.resource.data);
     }
     function validPayment(d) {
-      return d.keys().hasOnly(['dir', 'amount', 'currency', 'date', 'who', 'what', 'category', 'method', 'status', 'due', 'project', 'notes', 'raw', 'createdAt', 'updatedAt', 'by'])
+      return d.keys().hasOnly(['dir', 'amount', 'currency', 'date', 'who', 'what', 'category', 'method', 'status', 'due', 'project', 'notes', 'raw', 'src', 'createdAt', 'updatedAt', 'by'])
         && d.dir in ['out', 'in']
         && d.amount is number && d.amount >= 0 && d.amount < 1000000000
         && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
@@ -196,6 +196,7 @@ service cloud.firestore {
         && (!('project' in d) || (d.project is string && d.project.size() <= 80))
         && (!('notes' in d) || (d.notes is string && d.notes.size() <= 2000))
         && (!('raw' in d) || (d.raw is string && d.raw.size() <= 1000))
+        && (!('src' in d) || (d.src is string && d.src.size() <= 300 && d.src.matches('^https://mail[.]google[.]com/.*')))
         && (!('by' in d) || (d.by is string && d.by.size() <= 120));
     }
 
