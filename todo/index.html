@@ -5160,6 +5160,8 @@ body:not([data-tab="finance"]) .fin { display: none; }
         '<button type="button" class="pf-save" data-act="group"' + (yes.length ? '' : ' disabled') + '>Add as one payment</button></div></section>';
     }).join("");
   }
+  // The blue "Found N charges" note goes away once that list is handled.
+  function clearFinNote() { if (!$("pay-form") && $("fin-draft").querySelector(".pay-mail")) $("fin-draft").innerHTML = ""; }
   function groupReview(b) {
     var rows = reviews.filter(function (r) { return (r.batch || "Charges") === b; });
     var yes = rows.filter(function (r) { return r.decision === "yes"; }).sort(function (x, y) { return (x.date || "").localeCompare(y.date || ""); });
@@ -5168,13 +5170,13 @@ body:not([data-tab="finance"]) .fin { display: none; }
     var cat = Object.keys(cats).sort(function (x, y) { return cats[y] - cats[x]; })[0] || "Travel";
     var now = Date.now(), total = Math.round(finSum(yes) * 100) / 100;
     var items = yes.slice(0, 200).map(function (r) { return { date: r.date || "", who: String(r.who || "").slice(0, 120), what: String(r.what || "").slice(0, 200), amount: +r.amount || 0 }; });
-    var rec = { dir: "out", amount: total, currency: "USD", date: items[items.length - 1].date || ymd(new Date()), status: "done",
+    var rec = { dir: "out", amount: total, currency: "USD", date: ymd(new Date()), status: "done",
       who: b.slice(0, 80), what: items.length + (items.length === 1 ? " charge" : " charges") + (items[0].date ? ", " + fmtDay(items[0].date) + (items.length > 1 && items[items.length - 1].date !== items[0].date ? " to " + fmtDay(items[items.length - 1].date) : "") : ""),
       category: cat.slice(0, 40), method: "Card", due: "", project: "", notes: "", raw: "", items: items, createdAt: now, updatedAt: now, by: ((user && user.email) || "").slice(0, 120) };
     var bt = col.firestore.batch(), ref = paysRef().doc();
     bt.set(ref, rec);
     rows.forEach(function (r) { bt.delete(revRef().doc(r.id)); });
-    finFresh = ref.id;
+    finFresh = ref.id; clearFinNote();
     bt.commit().catch(function () { setStatus("Couldn't add those charges. Try again in a moment.", true); });
   }
   $("fin-review").addEventListener("click", function (e) {
@@ -5198,6 +5200,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
       }
       var bt = col.firestore.batch();
       reviews.filter(function (r) { return (r.batch || "Charges") === b; }).forEach(function (r) { bt.delete(revRef().doc(r.id)); });
+      clearFinNote();
       bt.commit().catch(function () { setStatus("Couldn't discard that list.", true); });
     }
   });
