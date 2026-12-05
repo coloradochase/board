@@ -4965,26 +4965,21 @@ body:not([data-tab="finance"]) .fin { display: none; }
       if ((a.status === "pending") !== (b.status === "pending")) return a.status === "pending" ? -1 : 1;
       return (b.date || "").localeCompare(a.date || "") || (b.createdAt || 0) - (a.createdAt || 0);
     };
-    [["out", isOut, "Nothing paid out " + pl + " yet."], ["in", isIn, "No money in " + pl + " yet."]].forEach(function (c) {
-      var list = pays.filter(c[1]).filter(function (p) { return p.status === "pending" || finInPeriod(p); }).sort(order);
+    // Top columns: only what's still open (you owe it, or you're waiting on it).
+    [["out", isOut, "Nothing you still owe."], ["in", isIn, "Not waiting on any money."]].forEach(function (c) {
+      var list = pend.filter(c[1]).sort(order);
       $("fin-" + c[0]).innerHTML = list.length ? list.map(payCard).join("") : '<div class="fin-empty">' + c[2] + '</div>';
-      $("fin-" + c[0] + "-n").textContent = list.length ? list.length + (list.length === 1 ? " payment" : " payments") : "";
+      $("fin-" + c[0] + "-n").textContent = list.length ? list.length + " open" : "";
     });
-    finFresh = null; finJustIn = null;
-    var tally = function (dir, title) {   // who you paid (or who paid you) in the chosen period
-      var by = {};
-      done.filter(dir === "in" ? isIn : isOut).forEach(function (p) {
-        var k = p.who || "Someone"; by[k] = by[k] || { n: 0, t: 0 }; by[k].n++; by[k].t += (!p.currency || p.currency === "USD") ? +p.amount || 0 : 0;
-      });
-      var rows = Object.keys(by).sort(function (a, b) { return by[b].t - by[a].t; });
-      if (!rows.length) return "";
-      return '<div class="fin-col ' + dir + '"><div class="fin-col-h"><i class="dot"></i><b>' + title + '</b><span></span><i>' + pl + '</i></div><ul class="fin-tally">' +
-        rows.map(function (k) {
-          var nm = PEOPLE.indexOf(k) >= 0 ? '<b class="pname" data-person="' + k + '">' + k + '</b>' : esc(k);
-          return '<li><span>' + nm + '</span><i>' + by[k].n + "×" + '</i><b>' + money(by[k].t) + '</b></li>';
-        }).join("") + '</ul></div>';
+    // Paid cards live under "Who you paid" / "Who paid you" for the chosen period.
+    var paid = function (dir, title, none) {
+      var list = done.filter(dir === "in" ? isIn : isOut).sort(order);
+      return '<div class="fin-col ' + dir + '"><div class="fin-col-h"><i class="dot"></i><b>' + title + '</b><span></span><i>' +
+        (list.length ? list.length + (list.length === 1 ? " payment" : " payments") + ", " : "") + pl + '</i></div>' +
+        (list.length ? list.map(payCard).join("") : '<div class="fin-empty">' + none + '</div>') + '</div>';
     };
-    $("fin-people").innerHTML = tally("out", "Who you paid") + tally("in", "Who paid you");
+    $("fin-people").innerHTML = paid("out", "Who you paid", "Nothing paid out " + pl + " yet.") + paid("in", "Who paid you", "No money in " + pl + " yet.");
+    finFresh = null; finJustIn = null;
     var b = $("tab-fin-n"); if (b) b.textContent = pend.length ? pend.length : "";
   }
   function renderFinMembers() {
