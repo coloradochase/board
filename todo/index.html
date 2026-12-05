@@ -1354,7 +1354,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
 
   <div class="people" id="people-me"></div>
 
-  <section class="sheet" aria-label="Open tasks">
+  <section class="sheet" id="open-sheet" aria-label="Open tasks">
     <div class="section-label"><span id="open-label">To-Do · Up next</span><span id="drag-hint" hidden>Drag ⋮⋮ to reorder · Shift-click ⋮⋮ to pick several</span></div>
     <ol id="open-list"></ol>
     <div class="none-left" id="none-left" hidden>Everything is assigned. Each person's list is below.</div>
@@ -1619,12 +1619,13 @@ body:not([data-tab="finance"]) .fin { display: none; }
   }
 
   function assignChip(t) {
-    var who = PEOPLE.indexOf(t.assignee) >= 0 ? t.assignee : "";
+    var who = groupOf(t);
     return '<span class="assign' + (who ? ' set' : '') + '"' + (who ? ' data-person="' + who + '"' : '') + ' title="' + (who ? 'Assigned to ' + who : 'Assign to someone') + '"' +
       (canEdit ? ' role="button" tabindex="0" aria-haspopup="menu" aria-label="' + (who ? 'Assigned to ' + who + '. Change' : 'Assign to someone') + '"' : '') + '>' +
       (who ? PERSON_SET : PERSON) + '</span>';
   }
-  function groupOf(t) { return PEOPLE.indexOf(t.assignee) >= 0 ? t.assignee : ""; }
+  // Nobody is "unassigned": a task without a name is Chase's.
+  function groupOf(t) { return PEOPLE.indexOf(t.assignee) >= 0 ? t.assignee : "Chase"; }
   // ---------- name picker: an in-page menu with each person's color, opened from a task's person icon ----------
   function closeAssignMenu(refocus) {
     var m = assignMenu; if (!m) return;
@@ -1639,7 +1640,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
     var cur = groupOf(t);
     closeAssignMenu(false);
     var el = document.createElement("div"); el.className = "pick-menu"; el.setAttribute("role", "menu"); el.setAttribute("aria-label", "Assign to");
-    [""].concat(PEOPLE).forEach(function (p, i) {
+    PEOPLE.forEach(function (p, i) {
       var b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "menuitemradio");
       b.setAttribute("aria-checked", p === cur ? "true" : "false"); b.dataset.v = p;
       if (p) b.dataset.person = p; else b.className = "nobody";
@@ -1704,7 +1705,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
       return ra - rb || PEOPLE.indexOf(a) - PEOPLE.indexOf(b);
     });
     order.forEach(function (p) {
-      var items = open.filter(function (t) { return t.assignee === p; });
+      var items = open.filter(function (t) { return groupOf(t) === p; });
       if (!items.length && p !== me) return;   // only people with something to do (your own list always shows)
       var c = document.createElement("section");
       c.className = "sheet person-sheet"; c.setAttribute("aria-label", p + "'s tasks");
@@ -1751,7 +1752,8 @@ body:not([data-tab="finance"]) .fin { display: none; }
     renderPeople(s.open);
     var anyAssigned = mine.length < s.open.length;
     $("open-label").textContent = anyAssigned ? "To-Do · Unassigned" : "To-Do · Up next";
-    $("none-left").hidden = !(anyAssigned && !mine.length);
+    $("none-left").hidden = true;
+    $("open-sheet").hidden = loaded && tasks.length > 0 && !mine.length;   // every task now has a person, so this box only shows when the list is empty
     doneList.innerHTML = "";
     var lastDay = null;
     s.done.forEach(function (t, i) {   // newest first, with a skinny divider per day
@@ -2007,7 +2009,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
     var input = $("new-task"), v = input.value.trim();
     if (!v || !canEdit) return;
     var open = sorted().open;
-    var t = { title: v, done: false, order: topOrder(), notes: "", createdAt: Date.now() };   // new tasks go on the top
+    var t = { title: v, done: false, order: topOrder(), notes: "", assignee: whoAmI() || "Chase", createdAt: Date.now() };   // new tasks go on top of your own list
     var ref = col.doc();
     remember({ label: "add “" + v.slice(0, 40) + "”", undo: { type: "delete", id: ref.id }, redo: { type: "create", id: ref.id, data: t } });
     runOp({ type: "create", id: ref.id, data: t });
