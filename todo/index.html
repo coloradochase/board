@@ -1255,14 +1255,13 @@ body:not([data-tab="finance"]) .fin { display: none; }
 .item { border-bottom: 1px solid color-mix(in srgb, var(--ink) 13%, transparent); }
 .item.urgent { border-bottom: 1px solid color-mix(in srgb, var(--urgent) 38%, var(--bg)); }
 .item:last-child { border-bottom: 0; }
-/* Tabs as one connected bar of boxes; the white-ringed highlight slides to the one you pick (Dec 2026) */
-.tabs { gap: 0; padding: 4px; border: 1px solid var(--line); border-radius: 16px; background: var(--sheet); box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 14px rgba(0,0,0,.05); }
-.tabs button { flex: 1 1 0; border-radius: 12px; padding: 10px 14px; white-space: nowrap; }
-.tabs button:not(:first-of-type)::before { content: ""; position: absolute; left: 0; top: 24%; bottom: 24%; width: 1px; background: var(--line); transition: opacity .2s; }
-.tabs button.on::before, .tabs button.on + button::before, .tabs button:hover::before, .tabs button:hover + button::before { opacity: 0; }
+/* Tabs as separate boxes; the white-ringed highlight slides to the one you pick (Dec 2026) */
+.tabs { gap: 8px; padding: 4px 3px 8px; }
+.tabs button { flex: 1 1 0; border-radius: 12px; padding: 10px 14px; white-space: nowrap; background: var(--sheet); border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(0,0,0,.06); }
 .tabs button:hover { background: var(--accent-soft); }
+.tabs.has-pill button.on, .tabs.has-pill button.on:hover { border-color: transparent; box-shadow: none; }
 .tab-pill { border-radius: 12px; }
-@media (max-width: 700px) { .tabs { border-radius: 14px; } .tabs button { flex: 1 0 auto; padding: 10px 14px; } }
+@media (max-width: 700px) { .tabs { gap: 6px; } .tabs button { flex: 1 0 auto; padding: 10px 14px; } }
 </style>
 </head>
 <body class="readonly">
