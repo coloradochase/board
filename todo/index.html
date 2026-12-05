@@ -971,6 +971,13 @@ body:not([data-tab="finance"]) .fin { display: none; }
 .fin-member button:hover { background: color-mix(in srgb, var(--urgent) 16%, transparent); color: var(--urgent); }
 .fin-member svg { width: 10px; height: 10px; stroke: currentColor; stroke-width: 2; }
 .fin-add { display: flex; gap: 8px; }
+.fin-add[hidden] { display: none; }
+.fin-give { display: inline-flex; align-items: center; gap: 8px; font: 600 13.5px var(--body); color: var(--ink); background: var(--bg); border: 1.5px dashed var(--line); border-radius: 999px; padding: 8px 16px 8px 12px; cursor: pointer; transition: border-color .2s, background .2s; }
+.fin-give b { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: var(--sheet); font-size: 15px; line-height: 1; transition: transform .25s cubic-bezier(.3,1.6,.5,1); }
+.fin-give:hover, .fin-give[aria-expanded="true"] { border-color: var(--accent); border-style: solid; }
+.fin-give[aria-expanded="true"] b { transform: rotate(45deg); }
+.fin-member .pname { height: 22px; font-size: 12.5px; padding: 0 9px; }
+.fin-member.named { padding-left: 4px; }
 .fin-add input { flex: 1; min-width: 0; font: 14px var(--body); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; outline: none; }
 .fin-add input:focus { border-color: var(--accent); }
 .fin-add button, .pf-save { font: 600 13px var(--body); color: var(--sheet); background: var(--accent); border: 0; border-radius: 999px; padding: 8px 18px; cursor: pointer; }
@@ -1403,7 +1410,8 @@ body:not([data-tab="finance"]) .fin { display: none; }
     <div class="fin-share" id="fin-share" hidden>
       <div class="fin-share-h"><b>Who can see Finances</b><span>Only you and the people here. They sign in to the dashboard with Google using this email.</span></div>
       <div class="fin-members" id="fin-members"></div>
-      <form class="fin-add" id="fin-add"><input type="email" id="fin-add-email" placeholder="Their Google email, e.g. name@gmail.com" maxlength="120" aria-label="Email to give access"><button type="submit">Give access</button></form>
+      <div><button type="button" class="fin-give" id="fin-give" aria-haspopup="menu" aria-expanded="false"><b>+</b> Give someone access</button></div>
+      <form class="fin-add" id="fin-add" hidden><input type="email" id="fin-add-email" placeholder="Their Google email, e.g. name@gmail.com" maxlength="120" aria-label="Email to give access"><button type="submit">Give access</button></form>
       <div class="fin-add-msg" id="fin-add-msg"></div>
     </div>
     <form class="fin-quick" id="fin-quick">
@@ -4788,6 +4796,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
 
   // ---------- Finances: private to Chase plus the people he adds (the database rules enforce it) ----------
   var FIN_OWNER = "chasynmusic@gmail.com";
+  var finPeople = {}, finPeopleUnsub = null, finGiveMenu = null;
   var finOK = false, finUnsub = null, finAccUnsub = null, pays = [], finMembers = [], finDraft = null, finEditing = null, finFresh = null, finJustIn = null, finMail = null;
   var finPeriod = "month";
   try { finPeriod = localStorage.getItem("fin-period") || "month"; } catch (e) {}
@@ -4808,10 +4817,13 @@ body:not([data-tab="finance"]) .fin { display: none; }
     if (isFinOwner()) finAccUnsub = finAccRef().onSnapshot(function (d) {
       finMembers = (d.exists && d.data() && d.data().emails) || []; renderFinMembers();
     }, function () {});
+    if (isFinOwner()) finPeopleUnsub = col.firestore.collection("finance").doc("people").onSnapshot(function (d) {
+      finPeople = (d.exists && d.data()) || {}; renderFinMembers();
+    }, function () {});
   }
   function stopFin() {
-    [finUnsub, finAccUnsub].forEach(function (u) { if (u) { try { u(); } catch (e) {} } });
-    finUnsub = finAccUnsub = null; pays = []; finMembers = []; finOK = false; updateTabs();
+    [finUnsub, finAccUnsub, finPeopleUnsub].forEach(function (u) { if (u) { try { u(); } catch (e) {} } });
+    finUnsub = finAccUnsub = finPeopleUnsub = null; finPeople = {}; pays = []; finMembers = []; finOK = false; updateTabs();
   }
   function money(n, cur) {
     n = +n || 0;
@@ -4891,21 +4903,66 @@ body:not([data-tab="finance"]) .fin { display: none; }
   function renderFinMembers() {
     $("fin-acc-n").textContent = finMembers.length ? finMembers.length + 1 : "";
     $("fin-members").innerHTML = '<span class="fin-member owner">' + esc(FIN_OWNER) + ' <em>You</em></span>' +
-      finMembers.map(function (m) { return '<span class="fin-member">' + esc(m) + '<button type="button" data-rm="' + esc(m) + '" aria-label="Remove ' + esc(m) + '">' + XICON + '</button></span>'; }).join("");
+      finMembers.map(function (m) {
+        var nm = finNameOf(m);
+        return '<span class="fin-member' + (nm ? ' named' : '') + '"' + (nm ? ' title="' + esc(m) + '"' : '') + '>' + (nm ? '<b class="pname" data-person="' + nm + '">' + nm + '</b>' : esc(m)) + '<button type="button" data-rm="' + esc(m) + '" aria-label="Remove ' + esc(m) + '">' + XICON + '</button></span>'; }).join("");
   }
+  function finNameOf(em) { return Object.keys(finPeople).filter(function (n) { return PEOPLE.indexOf(n) >= 0 && String(finPeople[n]).toLowerCase() === em; })[0] || ""; }
+  function closeGiveMenu() {
+    if (!finGiveMenu) return;
+    var el = finGiveMenu; finGiveMenu = null; el.classList.add("closing");
+    setTimeout(function () { el.remove(); }, 140);
+    $("fin-give").setAttribute("aria-expanded", "false");
+  }
+  function openGiveMenu() {
+    closeGiveMenu();
+    var btn = $("fin-give"), el = document.createElement("div");
+    el.className = "pick-menu"; el.setAttribute("role", "menu"); el.setAttribute("aria-label", "Give access to");
+    var names = PEOPLE.filter(function (n) { return finPeople[n] && finMembers.indexOf(String(finPeople[n]).toLowerCase()) < 0; });
+    names.concat([""]).forEach(function (n, i) {
+      var b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "menuitem");
+      b.dataset.give = n; if (n) b.dataset.person = n; else b.className = "nobody";
+      b.style.animationDelay = (i * 22) + "ms";
+      b.innerHTML = '<i></i><span></span>'; b.querySelector("span").textContent = n || "Someone else (type their email)";
+      el.appendChild(b);
+    });
+    document.body.appendChild(el);
+    var r = btn.getBoundingClientRect();
+    el.style.top = r.bottom + 8 + window.scrollY + "px";
+    el.style.left = Math.max(8, Math.min(r.left, document.documentElement.clientWidth - el.offsetWidth - 8)) + window.scrollX + "px";
+    el.style.transformOrigin = "24px 0";
+    finGiveMenu = el; btn.setAttribute("aria-expanded", "true");
+    el.querySelector("button").focus({ preventScroll: true });
+    el.addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      var n = b.dataset.give; closeGiveMenu();
+      if (!n) { $("fin-add").hidden = false; $("fin-add-email").focus(); return; }
+      $("fin-add-msg").textContent = "";
+      saveMembers(finMembers.concat([String(finPeople[n]).toLowerCase()]));
+    });
+    el.addEventListener("keydown", function (e) {
+      var items = Array.prototype.slice.call(el.querySelectorAll("button")), i = items.indexOf(document.activeElement);
+      if (e.key === "Escape") { e.preventDefault(); closeGiveMenu(); btn.focus(); }
+      else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus(); }
+      else if (e.key === "Tab") closeGiveMenu();
+    });
+  }
+  $("fin-give").addEventListener("click", function (e) { e.stopPropagation(); if (finGiveMenu) closeGiveMenu(); else openGiveMenu(); });
+  document.addEventListener("click", function (e) { if (finGiveMenu && !e.target.closest(".pick-menu")) closeGiveMenu(); });
+  window.addEventListener("resize", closeGiveMenu);
   function saveMembers(list) {
     return finAccRef().set({ emails: list, updatedAt: Date.now() }).catch(function () { $("fin-add-msg").textContent = "Couldn't save that. Try again in a moment."; });
   }
   $("fin-acc-btn").addEventListener("click", function () {
     var open = $("fin-share").hidden; $("fin-share").hidden = !open; this.setAttribute("aria-expanded", open ? "true" : "false");
-    if (open) { renderFinMembers(); $("fin-add-email").focus(); }
+    if (open) { renderFinMembers(); $("fin-give").focus(); } else { closeGiveMenu(); $("fin-add").hidden = true; }
   });
   $("fin-add").addEventListener("submit", function (e) {
     e.preventDefault();
     var em = $("fin-add-email").value.trim().toLowerCase(), msg = $("fin-add-msg");
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { msg.textContent = "That doesn't look like an email address."; return; }
     if (em === FIN_OWNER || finMembers.indexOf(em) >= 0) { msg.textContent = "They already have access."; return; }
-    msg.textContent = ""; $("fin-add-email").value = "";
+    msg.textContent = ""; $("fin-add-email").value = ""; $("fin-add").hidden = true;
     saveMembers(finMembers.concat([em]));
   });
   $("fin-members").addEventListener("click", function (e) {

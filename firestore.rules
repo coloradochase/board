@@ -177,6 +177,11 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['emails', 'updatedAt'])
         && request.resource.data.emails is list && request.resource.data.emails.size() <= 20;
     }
+    // Team names and their sign-in emails, for the Access picker. Only Chase can read it; it is kept up to date from outside the page.
+    match /finance/people {
+      allow read: if isFinanceOwner();
+      allow write: if false;
+    }
     match /payments/{payId} {
       allow read, delete: if isFinance();
       allow create, update: if isFinance() && validPayment(request.resource.data);
