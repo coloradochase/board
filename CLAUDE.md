@@ -43,7 +43,8 @@ These notes carry over everything we set up together in claude.ai, so a new sess
 
 - Firebase project `chasyn-board` (Blaze plan): Firestore + Google sign-in + Storage.
   Only accounts listed in Firestore `config/editors` can read or write (rules use `isEditor()`).
-- Collections: tasks, emails, emailsMeta, emailsHidden, emailsPrefs, events, roadmap, meetings, songs, songFiles, vlogs, headerPhotos, teamColors, config.
+- Collections: tasks, emails, emailsMeta, emailsHidden, emailsPrefs, events, roadmap, meetings, songs, songFiles, vlogs, headerPhotos, teamColors, config, payments, finance.
+- Finances tab (private): `payments` and `finance/access` are readable only by Chase (owner email hard-coded in the rules and `FIN_OWNER`) plus the emails he adds in `finance/access.emails` (the Access button, owner only). Not tied to `config/editors`. The quick-add box posts `payParse` to `doPost`, which checks Finances access with the caller's ID token, then asks Gemini (`parsePayment`). If the AI fails the page makes a rough local guess; every entry is checked in a form before saving.
 - Storage paths: `songs/{songId}/`, `vlogs/{vlogId}/` (thumbnails), `meetings/{meetId}/` (saved recordings), `photos/` (header reel, switched off with `REEL_ON = false`).
 - Apps Script (runs as Chase):
   - `syncEmails` every 15 minutes: Gmail threads from the last 14 days, judged and titled by Gemini, written to `emails`. Cards are never deleted by the sync, only by the X on the board. One card per email chain (`threadKey`), out-of-office replies skipped.

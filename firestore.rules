@@ -158,6 +158,47 @@ service cloud.firestore {
         && request.resource.data.color is string && request.resource.data.color.matches('^#[0-9a-fA-F]{6}$');
     }
 
+    // Finances tab: private. Only Chase, plus the people he adds in finance/access, can see or change it.
+    function isFinanceOwner() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() == 'chasynmusic@gmail.com';
+    }
+    function isFinance() {
+      return isFinanceOwner()
+        || (request.auth != null
+          && request.auth.token.email_verified == true
+          && exists(/databases/$(database)/documents/finance/access)
+          && request.auth.token.email.lower() in get(/databases/$(database)/documents/finance/access).data.emails);
+    }
+    match /finance/access {
+      allow read: if isFinance();
+      allow write: if isFinanceOwner()
+        && request.resource.data.keys().hasOnly(['emails', 'updatedAt'])
+        && request.resource.data.emails is list && request.resource.data.emails.size() <= 20;
+    }
+    match /payments/{payId} {
+      allow read, delete: if isFinance();
+      allow create, update: if isFinance() && validPayment(request.resource.data);
+    }
+    function validPayment(d) {
+      return d.keys().hasOnly(['dir', 'amount', 'currency', 'date', 'who', 'what', 'category', 'method', 'status', 'due', 'project', 'notes', 'raw', 'createdAt', 'updatedAt', 'by'])
+        && d.dir in ['out', 'in']
+        && d.amount is number && d.amount >= 0 && d.amount < 1000000000
+        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.status in ['done', 'pending']
+        && (!('currency' in d) || (d.currency is string && d.currency.matches('^[A-Z]{3}$')))
+        && (!('who' in d) || (d.who is string && d.who.size() <= 80))
+        && (!('what' in d) || (d.what is string && d.what.size() <= 200))
+        && (!('category' in d) || (d.category is string && d.category.size() <= 40))
+        && (!('method' in d) || (d.method is string && d.method.size() <= 30))
+        && (!('due' in d) || (d.due is string && d.due.matches('^([0-9]{4}-[0-9]{2}-[0-9]{2})?$')))
+        && (!('project' in d) || (d.project is string && d.project.size() <= 80))
+        && (!('notes' in d) || (d.notes is string && d.notes.size() <= 2000))
+        && (!('raw' in d) || (d.raw is string && d.raw.size() <= 1000))
+        && (!('by' in d) || (d.by is string && d.by.size() <= 120));
+    }
+
     // The team list itself is private; only the rules above read it.
     match /config/{doc} {
       allow read, write: if false;

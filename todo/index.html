@@ -940,6 +940,131 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
 }
 @media (prefers-reduced-motion: reduce) { .item.drag-anim, .note, .mail-item.leaving { transition: none; } }
 
+/* ===== Finances tab (private: Chase plus the people he adds) ===== */
+body.tabbed[data-tab="finance"] .grid { display: none; }
+body:not([data-tab="finance"]) .fin { display: none; }
+:root { --in: #2e8a5c; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --in: #5cc492; } }
+:root[data-theme="dark"] { --in: #5cc492; }
+.fin { display: flex; flex-direction: column; gap: 16px; }
+.fin-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.fin-top h2 { margin: 0; font: 700 22px var(--display); }
+.fin-lock { display: inline-flex; align-items: center; gap: 5px; font: 600 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; }
+.fin-lock svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.fin-top .sp { flex: 1; }
+.fin-seg { display: inline-flex; background: var(--sheet); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
+.fin-seg button { font: 600 12.5px var(--body); color: var(--muted); background: none; border: 0; border-radius: 999px; padding: 5px 12px; cursor: pointer; transition: background .2s, color .2s; }
+.fin-seg button.on { background: var(--accent); color: var(--sheet); }
+.fin-acc-btn { display: inline-flex; align-items: center; gap: 6px; font: 600 13px var(--body); color: var(--ink); background: var(--sheet); border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; cursor: pointer; }
+.fin-acc-btn:hover, .fin-acc-btn[aria-expanded="true"] { border-color: var(--accent); }
+.fin-acc-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+.fin-acc-btn i { font: 600 11px var(--mono); font-style: normal; color: var(--muted); }
+.fin-shared { font-size: 12.5px; color: var(--muted); }
+.fin-share { background: var(--sheet); border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; animation: ph-in .2s ease-out; }
+.fin-share-h b { display: block; font-weight: 600; }
+.fin-share-h span { font-size: 12.5px; color: var(--muted); }
+.fin-members { display: flex; flex-wrap: wrap; gap: 8px; }
+.fin-member { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 4px 6px 4px 12px; }
+.fin-member.owner { padding-right: 12px; }
+.fin-member em { font-style: normal; font: 600 10.5px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.fin-member button { width: 22px; height: 22px; border-radius: 50%; border: 0; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+.fin-member button:hover { background: color-mix(in srgb, var(--urgent) 16%, transparent); color: var(--urgent); }
+.fin-member svg { width: 10px; height: 10px; stroke: currentColor; stroke-width: 2; }
+.fin-add { display: flex; gap: 8px; }
+.fin-add input { flex: 1; min-width: 0; font: 14px var(--body); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; outline: none; }
+.fin-add input:focus { border-color: var(--accent); }
+.fin-add button, .pf-save { font: 600 13px var(--body); color: var(--sheet); background: var(--accent); border: 0; border-radius: 999px; padding: 8px 18px; cursor: pointer; }
+.fin-add-msg { font-size: 12.5px; color: var(--urgent); min-height: 0; }
+.fin-quick { display: flex; align-items: flex-end; gap: 10px; background: var(--sheet); border: 1px solid var(--line); border-radius: 16px; padding: 12px 12px 12px 18px; box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 6px 18px rgba(0,0,0,.05); transition: border-color .2s, box-shadow .2s; }
+.fin-quick:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent); }
+.fin-quick textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: none; background: none; color: var(--ink); font: 15px/1.5 var(--body); padding: 6px 0; min-height: 26px; max-height: 160px; }
+.fin-quick textarea::placeholder { color: var(--muted); }
+.fin-go { flex: none; position: relative; overflow: hidden; font: 600 14px var(--body); color: var(--sheet); background: var(--accent); border: 0; border-radius: 12px; padding: 10px 20px; cursor: pointer; }
+.fin-go:hover { filter: brightness(1.08); }
+.fin-go.busy { cursor: default; }
+.fin-go.busy::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 20%, rgba(255,255,255,.35) 50%, transparent 80%); animation: fin-shine 1.1s linear infinite; }
+@keyframes fin-shine { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+.fin-hint { margin: -8px 0 0 4px; font-size: 12px; color: var(--muted); }
+.pay-form { background: var(--sheet); border: 1.5px solid var(--accent); border-radius: 16px; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; animation: ph-in .22s cubic-bezier(.3,1.3,.5,1); transform-origin: top center; }
+.pay-form-h { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pay-form-h b { font-weight: 600; flex: 1; }
+.pay-form-note { font-size: 12.5px; color: var(--urgent); margin: -6px 0 0; }
+.pay-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 12px; }
+.pay-grid label { display: flex; flex-direction: column; gap: 4px; font: 600 10.5px var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); min-width: 0; }
+.pay-grid label.wide { grid-column: span 2; }
+.pay-grid input, .pay-grid select { font: 14px var(--body); letter-spacing: 0; text-transform: none; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px; outline: none; min-width: 0; width: 100%; box-sizing: border-box; }
+.pay-grid input:focus, .pay-grid select:focus { border-color: var(--accent); }
+.pay-grid .amt-in { font: 600 16px var(--mono); }
+.pay-form-f { display: flex; align-items: center; gap: 10px; }
+.pay-raw { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-cancel { font: 600 13px var(--body); color: var(--muted); background: none; border: 0; padding: 8px 10px; cursor: pointer; }
+.pf-cancel:hover { color: var(--ink); }
+.pay-seg button[data-dir="in"].on { background: var(--in); }
+.fin-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.fin-stat { background: var(--sheet); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; min-width: 0; }
+.fin-stat span { display: block; font: 600 10.5px var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.fin-stat b { display: block; font: 700 21px var(--display); font-variant-numeric: tabular-nums; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fin-stat.in b { color: var(--in); }
+.fin-stat.neg b { color: var(--urgent); }
+.fin-stat small { display: block; font-size: 11.5px; color: var(--muted); }
+.fin-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.fin-col { background: var(--sheet); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.fin-col-h { display: flex; align-items: baseline; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.fin-col-h b { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.fin-col-h .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); align-self: center; }
+.fin-col.in .fin-col-h .dot { background: var(--in); }
+.fin-col-h span { flex: 1; }
+.fin-col-h i { font: 500 12px var(--mono); font-style: normal; color: var(--muted); }
+.fin-empty { padding: 18px 16px; font-size: 13px; color: var(--muted); }
+.pay { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; align-items: center; gap: 4px 12px; padding: 12px 10px 12px 16px; border-top: 1px solid var(--line); transition: background .15s; }
+.pay:first-of-type { border-top: 0; }
+.pay:hover { background: color-mix(in srgb, var(--bg) 70%, transparent); }
+.pay.pending { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.pay.fresh { animation: pay-in .6s cubic-bezier(.3,1.3,.5,1); }
+@keyframes pay-in { 0% { opacity: 0; transform: translateY(-8px) scale(.98); background: color-mix(in srgb, var(--accent) 22%, transparent); } 60% { opacity: 1; transform: none; } }
+.pay-amt { font: 700 16px var(--mono); font-variant-numeric: tabular-nums; min-width: 78px; }
+.pay.in .pay-amt { color: var(--in); }
+.pay-who { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
+.pay-who > b { font-weight: 600; overflow-wrap: anywhere; }
+.pay-who .pname { height: 22px; font-size: 12.5px; padding: 0 8px; }
+.pay-who span { color: var(--ink); font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
+.pay-meta { font-size: 12px; color: var(--muted); }
+.pay-due { color: var(--urgent); font-weight: 600; }
+.pay-note { font-size: 12px; color: var(--muted); font-style: italic; margin-top: 2px; }
+.pay-main { min-width: 0; }
+.pay-st { font: 600 11px var(--mono); letter-spacing: .04em; text-transform: uppercase; border-radius: 999px; padding: 4px 9px; cursor: pointer; border: 1px solid var(--line); background: none; color: var(--muted); white-space: nowrap; }
+.pay-st:hover { border-color: var(--accent); color: var(--ink); }
+.pay.pending .pay-st { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.pay-btn { width: 30px; height: 30px; border-radius: 8px; border: 0; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; opacity: .55; transition: opacity .15s, background .15s; }
+.pay:hover .pay-btn, .pay-btn:focus-visible { opacity: 1; }
+.pay-btn:hover { background: var(--bg); color: var(--ink); }
+.pay-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; }
+.pay-btn.sure { opacity: 1; width: auto; padding: 0 8px; color: #fff; background: var(--urgent); font: 600 12px var(--body); }
+.fin-people { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.fin-tally { list-style: none; margin: 0; padding: 4px 0; }
+.fin-tally li { display: flex; align-items: center; gap: 10px; padding: 7px 16px; font-size: 14px; }
+.fin-tally li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fin-tally li i { font: 500 11.5px var(--mono); font-style: normal; color: var(--muted); }
+.fin-tally li b { font: 600 14px var(--mono); font-variant-numeric: tabular-nums; }
+.fin-tally .pname { height: 22px; font-size: 12.5px; padding: 0 8px; }
+.fin-foot { display: flex; justify-content: flex-end; }
+.fin-csv { font: 600 12.5px var(--body); color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+.fin-csv:hover { color: var(--ink); border-color: var(--accent); }
+@media (max-width: 900px) { .fin-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } .pay-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 800px) { .fin-cols, .fin-people { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) {
+  .fin-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fin-stat b { font-size: 18px; }
+  .pay { grid-template-columns: minmax(0, 1fr) auto auto auto; padding-left: 14px; }
+  .pay-amt { grid-column: 1; min-width: 0; }
+  .pay-main { grid-column: 1 / -1; grid-row: 2; }
+  .pay-st { grid-column: 2; grid-row: 1; }
+  .pay-grid label.wide { grid-column: 1 / -1; }
+  .fin-quick { padding-left: 14px; }
+}
+@media (prefers-reduced-motion: reduce) { .pay.fresh, .pay-form, .fin-share { animation: none; } .fin-go.busy::after { animation: none; } }
+/* ===== end Finances ===== */
+
 /* ===== Warm minimal (Dec 2026). Delete this whole block to go back to the original look. ===== */
 /* Softer warm colors */
 :root {
@@ -1096,6 +1221,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     <button type="button" data-tab="vlogs" aria-pressed="false" hidden>Vlogs<span class="badge" id="tab-vlog-n"></span></button>
     <button type="button" data-tab="meetings" aria-pressed="false" hidden>Meetings<span class="badge" id="tab-meet-n"></span></button>
     <button type="button" data-tab="calendar" aria-pressed="false" hidden>Cal/Map<span class="badge" id="tab-cal-n"></span></button>
+    <button type="button" data-tab="finance" aria-pressed="false" hidden>Finances<span class="badge" id="tab-fin-n"></span></button>
     <button type="button" data-tab="roadmap" aria-pressed="false" hidden>Roadmap<span class="badge" id="tab-road-n"></span></button>
   </nav>
 
@@ -1244,6 +1370,36 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     <div class="meet-drop" id="meet-drop-new" tabindex="0" role="button"><b>Drop a recording to start a new meeting</b><span>or tap to choose a file</span><small>MP3 · M4A · WAV · AAC · OGG · FLAC</small></div>
     <input type="file" id="meet-file" accept="audio/*,.m4a,.mp3,.wav,.aac,.ogg,.oga,.opus,.flac,.webm,.aif,.aiff" hidden>
     <div id="meet-list"></div>
+  </section>
+
+  <section class="fin" id="fin" aria-label="Finances" hidden>
+    <div class="fin-top">
+      <h2>Finances</h2>
+      <span class="fin-lock"><svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="5.5" width="8" height="5.5" rx="1.2"/><path d="M4 5.5V4a2 2 0 0 1 4 0v1.5"/></svg>Private</span>
+      <span class="fin-shared" id="fin-shared" hidden>Shared with you by Chase</span>
+      <span class="sp"></span>
+      <div class="fin-seg" id="fin-period" role="group" aria-label="Time period"><button type="button" data-p="month">This month</button><button type="button" data-p="year">This year</button><button type="button" data-p="all">All time</button></div>
+      <button type="button" class="fin-acc-btn" id="fin-acc-btn" aria-expanded="false" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6" cy="5.2" r="2.4"/><path d="M1.6 13c.5-2.3 2.2-3.6 4.4-3.6s3.9 1.3 4.4 3.6M11 3.4a2.3 2.3 0 0 1 0 4.2M12.6 9.6c1 .5 1.6 1.6 1.8 3.4"/></svg>Access <i id="fin-acc-n"></i></button>
+    </div>
+    <div class="fin-share" id="fin-share" hidden>
+      <div class="fin-share-h"><b>Who can see Finances</b><span>Only you and the people here. They sign in to the dashboard with Google using this email.</span></div>
+      <div class="fin-members" id="fin-members"></div>
+      <form class="fin-add" id="fin-add"><input type="email" id="fin-add-email" placeholder="Their Google email, e.g. name@gmail.com" maxlength="120" aria-label="Email to give access"><button type="submit">Give access</button></form>
+      <div class="fin-add-msg" id="fin-add-msg"></div>
+    </div>
+    <form class="fin-quick" id="fin-quick">
+      <textarea id="fin-text" rows="1" maxlength="1000" placeholder="Type what happened, like: Paid Ryan $500 today to edit the vlog" aria-label="Describe a payment"></textarea>
+      <button type="submit" class="fin-go" id="fin-go">Add</button>
+    </form>
+    <p class="fin-hint">AI turns it into a payment. You check it before it saves. Works for money in too: "Red Rocks owes me $2,000 for the March show".</p>
+    <div id="fin-draft"></div>
+    <div class="fin-stats" id="fin-stats"></div>
+    <div class="fin-cols">
+      <div class="fin-col out"><div class="fin-col-h"><i class="dot"></i><b>Outgoing</b><span></span><i id="fin-out-n"></i></div><div id="fin-out"></div></div>
+      <div class="fin-col in"><div class="fin-col-h"><i class="dot"></i><b>Incoming</b><span></span><i id="fin-in-n"></i></div><div id="fin-in"></div></div>
+    </div>
+    <div class="fin-people" id="fin-people"></div>
+    <div class="fin-foot"><button type="button" class="fin-csv" id="fin-csv">Download all as a spreadsheet (CSV)</button></div>
   </section>
 
   <div class="status" id="status">Loading the list…</div>
@@ -2013,7 +2169,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
 
   var mailOK = false, musicOK = false, calOK = false, roadOK = false, meetOK = false;
   function updateTabs() {
-    var any = mailOK || musicOK || calOK || roadOK || meetOK || vlogOK;
+    var any = mailOK || musicOK || calOK || roadOK || meetOK || vlogOK || finOK;
     $("tabs").hidden = !any;
     document.body.classList.toggle("tabbed", any);
     document.querySelector('#tabs button[data-tab="mail"]').hidden = !mailOK;
@@ -2031,9 +2187,11 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     $("road").hidden = !roadOK;
     document.querySelector('#tabs button[data-tab="meetings"]').hidden = !meetOK;
     $("meet").hidden = !meetOK;
+    document.querySelector('#tabs button[data-tab="finance"]').hidden = !finOK;
+    $("fin").hidden = !finOK;
     var t = document.body.dataset.tab;
-    if ((t === "music" && !musicOK) || (t === "mail" && !mailOK) || (t === "calendar" && !calOK) || (t === "roadmap" && !roadOK) || (t === "meetings" && !meetOK) || (t === "vlogs" && !vlogOK)) setTab("todo");
-    document.querySelector(".wrap").classList.toggle("wide", mailOK || (musicOK && t === "music") || (calOK && t === "calendar") || (roadOK && t === "roadmap") || (meetOK && t === "meetings") || (vlogOK && t === "vlogs"));
+    if ((t === "music" && !musicOK) || (t === "mail" && !mailOK) || (t === "calendar" && !calOK) || (t === "roadmap" && !roadOK) || (t === "meetings" && !meetOK) || (t === "vlogs" && !vlogOK) || (t === "finance" && !finOK)) setTab("todo");
+    document.querySelector(".wrap").classList.toggle("wide", mailOK || (musicOK && t === "music") || (calOK && t === "calendar") || (roadOK && t === "roadmap") || (meetOK && t === "meetings") || (vlogOK && t === "vlogs") || (finOK && t === "finance"));
   }
   wideMQ.addEventListener && wideMQ.addEventListener("change", function () { setTab(document.body.dataset.tab || "todo"); });
   function showMail(on) {
@@ -4609,12 +4767,270 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     });
   });
 
+  // ---------- Finances: private to Chase plus the people he adds (the database rules enforce it) ----------
+  var FIN_OWNER = "chasynmusic@gmail.com";
+  var finOK = false, finUnsub = null, finAccUnsub = null, pays = [], finMembers = [], finDraft = null, finEditing = null, finFresh = null;
+  var finPeriod = "month";
+  try { finPeriod = localStorage.getItem("fin-period") || "month"; } catch (e) {}
+  var PAY_CATS_OUT = ["Editing", "Production", "Mixing & Mastering", "Musicians", "Crew", "Management", "Marketing & Ads", "Travel", "Gear", "Software", "Fees", "Other"];
+  var PAY_CATS_IN = ["Show fee", "Streaming & Royalties", "Brand deal", "Merch", "Sync & Licensing", "Production work", "Other"];
+  var PAY_METHODS = ["", "Venmo", "Zelle", "PayPal", "Cash App", "Cash", "Check", "Bank transfer", "Card", "Other"];
+  var PENCIL = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z"/></svg>';
+  var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function paysRef() { return col.firestore.collection("payments"); }
+  function finAccRef() { return col.firestore.collection("finance").doc("access"); }
+  function isFinOwner() { return !!(user && user.email && user.email.toLowerCase() === FIN_OWNER); }
+  function startFin() {
+    stopFin();
+    finUnsub = paysRef().onSnapshot(function (snap) {
+      pays = snap.docs.map(function (d) { return Object.assign({}, d.data(), { id: d.id }); });
+      finOK = true; updateTabs(); renderFin();
+    }, function () { stopFin(); });   // not allowed: no Finances tab
+    if (isFinOwner()) finAccUnsub = finAccRef().onSnapshot(function (d) {
+      finMembers = (d.exists && d.data() && d.data().emails) || []; renderFinMembers();
+    }, function () {});
+  }
+  function stopFin() {
+    [finUnsub, finAccUnsub].forEach(function (u) { if (u) { try { u(); } catch (e) {} } });
+    finUnsub = finAccUnsub = null; pays = []; finMembers = []; finOK = false; updateTabs();
+  }
+  function money(n, cur) {
+    n = +n || 0;
+    try { return new Intl.NumberFormat("en-US", { style: "currency", currency: cur || "USD", minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(n); }
+    catch (e) { return "$" + n.toFixed(2); }
+  }
+  function fmtDay(s) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s || "")) return "";
+    var y = +s.slice(0, 4);
+    return MON[+s.slice(5, 7) - 1] + " " + (+s.slice(8, 10)) + (y !== new Date().getFullYear() ? ", " + y : "");
+  }
+  function payLabel(p) { return p.status === "pending" ? (p.dir === "in" ? "Expected" : "Owed") : (p.dir === "in" ? "Received" : "Paid"); }
+  function payCard(p) {
+    var name = p.who || "Someone", person = PEOPLE.indexOf(name) >= 0;
+    var meta = [fmtDay(p.date), p.category, p.method, p.project].filter(Boolean).map(esc).join(" · ");
+    if (p.status === "pending" && p.due) meta += ' · <span class="pay-due">due ' + fmtDay(p.due) + '</span>';
+    var flip = p.status === "pending" ? (p.dir === "in" ? "received" : "paid") : (p.dir === "in" ? "expected" : "owed");
+    return '<article class="pay ' + (p.dir === "in" ? "in" : "out") + (p.status === "pending" ? " pending" : "") + (finFresh === p.id ? " fresh" : "") + '" data-id="' + esc(p.id) + '">' +
+      '<div class="pay-amt">' + (p.dir === "in" ? "+" : "") + money(p.amount, p.currency) + '</div>' +
+      '<div class="pay-main"><div class="pay-who">' + (person ? '<b class="pname" data-person="' + name + '">' + name + '</b>' : '<b>' + esc(name) + '</b>') +
+      '<span>' + esc(p.what || "") + '</span></div><div class="pay-meta">' + meta + '</div>' + (p.notes ? '<div class="pay-note">' + esc(p.notes) + '</div>' : '') + '</div>' +
+      '<button type="button" class="pay-st" data-act="status" title="Mark as ' + flip + '">' + payLabel(p) + '</button>' +
+      '<button type="button" class="pay-btn" data-act="edit" aria-label="Edit payment">' + PENCIL + '</button>' +
+      '<button type="button" class="pay-btn" data-act="del" aria-label="Delete payment">' + TRASH + '</button></article>';
+  }
+  function finInPeriod(p) {
+    var t = ymd(new Date()), d = p.date || "";
+    if (finPeriod === "all") return true;
+    return finPeriod === "year" ? d.slice(0, 4) === t.slice(0, 4) : d.slice(0, 7) === t.slice(0, 7);
+  }
+  function finSum(arr) { return arr.reduce(function (a, p) { return a + (!p.currency || p.currency === "USD" ? +p.amount || 0 : 0); }, 0); }
+  function renderFin() {
+    if (!finOK) return;
+    Array.prototype.forEach.call(document.querySelectorAll("#fin-period button"), function (b) { b.classList.toggle("on", b.dataset.p === finPeriod); });
+    $("fin-acc-btn").hidden = !isFinOwner();
+    $("fin-shared").hidden = isFinOwner();
+    var pend = pays.filter(function (p) { return p.status === "pending"; });
+    var done = pays.filter(function (p) { return p.status !== "pending" && finInPeriod(p); });
+    var isIn = function (p) { return p.dir === "in"; }, isOut = function (p) { return p.dir !== "in"; };
+    var tin = finSum(done.filter(isIn)), tout = finSum(done.filter(isOut)), net = tin - tout;
+    var pl = { month: "this month", year: "this year", all: "all time" }[finPeriod];
+    var stat = function (label, val, cls, small) { return '<div class="fin-stat ' + (cls || "") + '"><span>' + label + '</span><b>' + val + '</b><small>' + small + '</small></div>'; };
+    $("fin-stats").innerHTML =
+      stat("Money in", money(tin), "in", pl) + stat("Money out", money(tout), "", pl) +
+      stat("Net", (net < 0 ? "-" : "") + money(Math.abs(net)), net < 0 ? "neg" : "in", pl) +
+      stat("You still owe", money(finSum(pend.filter(isOut))), "", pend.filter(isOut).length + " unpaid") +
+      stat("Owed to you", money(finSum(pend.filter(isIn))), "in", pend.filter(isIn).length + " expected");
+    var order = function (a, b) {
+      if ((a.status === "pending") !== (b.status === "pending")) return a.status === "pending" ? -1 : 1;
+      return (b.date || "").localeCompare(a.date || "") || (b.createdAt || 0) - (a.createdAt || 0);
+    };
+    [["out", isOut, "Nothing paid out " + pl + " yet."], ["in", isIn, "No money in " + pl + " yet."]].forEach(function (c) {
+      var list = pays.filter(c[1]).filter(function (p) { return p.status === "pending" || finInPeriod(p); }).sort(order);
+      $("fin-" + c[0]).innerHTML = list.length ? list.map(payCard).join("") : '<div class="fin-empty">' + c[2] + '</div>';
+      $("fin-" + c[0] + "-n").textContent = list.length ? list.length + (list.length === 1 ? " payment" : " payments") : "";
+    });
+    finFresh = null;
+    var tally = function (dir, title) {   // who you paid (or who paid you) in the chosen period
+      var by = {};
+      done.filter(dir === "in" ? isIn : isOut).forEach(function (p) {
+        var k = p.who || "Someone"; by[k] = by[k] || { n: 0, t: 0 }; by[k].n++; by[k].t += (!p.currency || p.currency === "USD") ? +p.amount || 0 : 0;
+      });
+      var rows = Object.keys(by).sort(function (a, b) { return by[b].t - by[a].t; });
+      if (!rows.length) return "";
+      return '<div class="fin-col ' + dir + '"><div class="fin-col-h"><i class="dot"></i><b>' + title + '</b><span></span><i>' + pl + '</i></div><ul class="fin-tally">' +
+        rows.map(function (k) {
+          var nm = PEOPLE.indexOf(k) >= 0 ? '<b class="pname" data-person="' + k + '">' + k + '</b>' : esc(k);
+          return '<li><span>' + nm + '</span><i>' + by[k].n + "×" + '</i><b>' + money(by[k].t) + '</b></li>';
+        }).join("") + '</ul></div>';
+    };
+    $("fin-people").innerHTML = tally("out", "Who you paid") + tally("in", "Who paid you");
+    var b = $("tab-fin-n"); if (b) b.textContent = pend.length ? pend.length : "";
+  }
+  function renderFinMembers() {
+    $("fin-acc-n").textContent = finMembers.length ? finMembers.length + 1 : "";
+    $("fin-members").innerHTML = '<span class="fin-member owner">' + esc(FIN_OWNER) + ' <em>You</em></span>' +
+      finMembers.map(function (m) { return '<span class="fin-member">' + esc(m) + '<button type="button" data-rm="' + esc(m) + '" aria-label="Remove ' + esc(m) + '">' + XICON + '</button></span>'; }).join("");
+  }
+  function saveMembers(list) {
+    return finAccRef().set({ emails: list, updatedAt: Date.now() }).catch(function () { $("fin-add-msg").textContent = "Couldn't save that. Try again in a moment."; });
+  }
+  $("fin-acc-btn").addEventListener("click", function () {
+    var open = $("fin-share").hidden; $("fin-share").hidden = !open; this.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) { renderFinMembers(); $("fin-add-email").focus(); }
+  });
+  $("fin-add").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var em = $("fin-add-email").value.trim().toLowerCase(), msg = $("fin-add-msg");
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { msg.textContent = "That doesn't look like an email address."; return; }
+    if (em === FIN_OWNER || finMembers.indexOf(em) >= 0) { msg.textContent = "They already have access."; return; }
+    msg.textContent = ""; $("fin-add-email").value = "";
+    saveMembers(finMembers.concat([em]));
+  });
+  $("fin-members").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-rm]"); if (!b) return;
+    saveMembers(finMembers.filter(function (m) { return m !== b.dataset.rm; }));
+  });
+  $("fin-period").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    finPeriod = b.dataset.p; try { localStorage.setItem("fin-period", finPeriod); } catch (x) {}
+    renderFin();
+  });
+  // A rough guess for when the AI can't be reached; the form lets you fix it.
+  function guessPay(t, today) {
+    var s = t.toLowerCase(), m = t.match(/\$\s?([\d,]+(?:\.\d{1,2})?)\s*(k\b)?|([\d,]+(?:\.\d{1,2})?)\s*(k\b)?\s*(?:dollars|usd|bucks)/i);
+    var amt = m ? parseFloat((m[1] || m[3]).replace(/,/g, "")) * ((m[2] || m[4]) ? 1000 : 1) : 0;
+    var dir = /\b(paid me|got paid|received|owes me|sent me|payout|deposit|invoiced)\b/.test(s) ? "in" : "out";
+    var w = t.match(/\b(?:paid|pay|to|from|owe|owes)\s+([A-Z][\w&'.-]*(?:\s[A-Z][\w&'.-]*)?)/);
+    var mo = t.match(/^\s*([A-Z][\w&'.-]*(?:\s[A-Z][\w&'.-]*)?)\s+(?:paid|owes|sent)\b/);
+    var d = new Date(); if (/\byesterday\b/.test(s)) d.setDate(d.getDate() - 1);
+    return { dir: dir, amount: Math.round(amt * 100) / 100, currency: "USD", date: /\byesterday\b/.test(s) ? ymd(d) : today,
+      who: (mo && mo[1] !== "I" && mo[1]) || (w && w[1]) || "", what: t.slice(0, 60), category: "Other", method: "",
+      status: /\b(owe|owes|owed|will pay|need to pay|invoice|due|expect|expecting|pending)\b/.test(s) ? "pending" : "done", due: "", project: "" };
+  }
+  function opts(list, cur, blank) {
+    if (cur && list.indexOf(cur) < 0) list = list.concat([cur]);
+    return list.map(function (o) { return '<option value="' + esc(o) + '"' + (o === cur ? " selected" : "") + '>' + (o || blank || "") + '</option>'; }).join("");
+  }
+  function drawDraft(note) {
+    var d = finDraft, inn = d.dir === "in";
+    var f = function (label, html, wide) { return '<label' + (wide ? ' class="wide"' : '') + '>' + label + html + '</label>'; };
+    var val = function (k) { return ' value="' + esc(d[k] == null ? "" : d[k]) + '"'; };
+    $("fin-draft").innerHTML = '<form class="pay-form" id="pay-form" novalidate>' +
+      '<div class="pay-form-h"><b>' + (finEditing ? "Edit payment" : "Check it, then save") + '</b>' +
+      '<div class="fin-seg pay-seg" role="group" aria-label="Direction"><button type="button" data-dir="out"' + (inn ? "" : ' class="on"') + '>Outgoing</button><button type="button" data-dir="in"' + (inn ? ' class="on"' : "") + '>Incoming</button></div></div>' +
+      (note ? '<p class="pay-form-note">' + esc(note) + '</p>' : '') +
+      '<div class="pay-grid">' +
+      f("Amount" + (d.currency && d.currency !== "USD" ? " (" + esc(d.currency) + ")" : ""), '<input id="pf-amount" class="amt-in" type="number" step="0.01" min="0" inputmode="decimal"' + ' value="' + (d.amount || d.amount === 0 ? d.amount : "") + '">') +
+      f(inn ? "From" : "To", '<input id="pf-who" maxlength="80" placeholder="Person or company"' + val("who") + '>') +
+      f("For", '<input id="pf-what" maxlength="200" placeholder="What it was for"' + val("what") + '>', true) +
+      f("Date", '<input id="pf-date" type="date"' + val("date") + '>') +
+      f("Category", '<select id="pf-category">' + opts(inn ? PAY_CATS_IN : PAY_CATS_OUT, d.category) + '</select>') +
+      f("Paid with", '<select id="pf-method">' + opts(PAY_METHODS, d.method, "Not sure") + '</select>') +
+      f("Status", '<select id="pf-status"><option value="done"' + (d.status !== "pending" ? " selected" : "") + '>' + (inn ? "Received" : "Paid") + '</option><option value="pending"' + (d.status === "pending" ? " selected" : "") + '>' + (inn ? "Expected, not here yet" : "Owed, not paid yet") + '</option></select>') +
+      '<label id="pf-due-l"' + (d.status === "pending" ? "" : " hidden") + '>Due<input id="pf-due" type="date"' + val("due") + '></label>' +
+      f("Project", '<input id="pf-project" maxlength="80" placeholder="Song, vlog, show"' + val("project") + '>') +
+      f("Notes", '<input id="pf-notes" maxlength="2000" placeholder="Anything else"' + val("notes") + '>', true) +
+      '</div><div class="pay-form-f"><span class="pay-raw">' + (d.raw ? "“" + esc(d.raw) + "”" : "") + '</span>' +
+      '<button type="button" class="pf-cancel" id="pf-cancel">Cancel</button><button type="submit" class="pf-save">' + (finEditing ? "Save changes" : "Save payment") + '</button></div></form>';
+  }
+  function readDraft() {
+    var g = function (id) { return $(id).value.trim(); }, st = g("pf-status") === "pending" ? "pending" : "done";
+    return Object.assign({}, finDraft, {
+      amount: Math.max(0, Math.round((parseFloat(g("pf-amount")) || 0) * 100) / 100),
+      who: g("pf-who"), what: g("pf-what"), date: /^\d{4}-\d{2}-\d{2}$/.test(g("pf-date")) ? g("pf-date") : ymd(new Date()),
+      category: g("pf-category"), method: g("pf-method"), status: st, due: st === "pending" ? g("pf-due") : "",
+      project: g("pf-project"), notes: g("pf-notes")
+    });
+  }
+  function openDraft(p, editId, note) {
+    finEditing = editId || null;
+    finDraft = Object.assign({ dir: "out", amount: 0, currency: "USD", date: ymd(new Date()), who: "", what: "", category: "Other", method: "", status: "done", due: "", project: "", notes: "", raw: "" }, p);
+    drawDraft(note);
+    $("fin-draft").scrollIntoView({ block: "nearest", behavior: "smooth" });
+    var a = $("pf-amount"); if (a) a.focus({ preventScroll: true });
+  }
+  function closeDraft() { finDraft = null; finEditing = null; $("fin-draft").innerHTML = ""; }
+  $("fin-draft").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    if (b.id === "pf-cancel") { closeDraft(); return; }
+    if (b.dataset.dir && b.dataset.dir !== finDraft.dir) {
+      finDraft = readDraft(); finDraft.dir = b.dataset.dir;
+      var cats = finDraft.dir === "in" ? PAY_CATS_IN : PAY_CATS_OUT;
+      if (cats.indexOf(finDraft.category) < 0) finDraft.category = "Other";
+      drawDraft();
+    }
+  });
+  $("fin-draft").addEventListener("change", function (e) { if (e.target.id === "pf-status") $("pf-due-l").hidden = e.target.value !== "pending"; });
+  $("fin-draft").addEventListener("keydown", function (e) { if (e.key === "Escape") closeDraft(); });
+  $("fin-draft").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var d = readDraft(), now = Date.now(), old = finEditing && pays.filter(function (p) { return p.id === finEditing; })[0];
+    if (!d.amount) { $("pf-amount").focus(); return; }
+    var rec = { dir: d.dir === "in" ? "in" : "out", amount: d.amount, currency: /^[A-Z]{3}$/.test(d.currency || "") ? d.currency : "USD", date: d.date, status: d.status,
+      who: d.who.slice(0, 80), what: d.what.slice(0, 200), category: d.category.slice(0, 40), method: d.method.slice(0, 30), due: d.due, project: d.project.slice(0, 80),
+      notes: d.notes.slice(0, 2000), raw: (d.raw || "").slice(0, 1000), createdAt: (old && old.createdAt) || now, updatedAt: now, by: ((old && old.by) || (user && user.email) || "").slice(0, 120) };
+    var ref = finEditing ? paysRef().doc(finEditing) : paysRef().doc();
+    finFresh = ref.id; closeDraft();
+    ref.set(rec).catch(function () { setStatus("Couldn't save that payment. Check your connection and try again.", true); });
+  });
+  $("fin-text").addEventListener("input", function () { this.style.height = "auto"; this.style.height = Math.min(this.scrollHeight, 160) + "px"; });
+  $("fin-text").addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("fin-quick").requestSubmit ? $("fin-quick").requestSubmit() : $("fin-go").click(); } });
+  $("fin-quick").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var text = $("fin-text").value.trim(), btn = $("fin-go"); if (!text || btn.disabled) return;
+    var today = ymd(new Date());
+    btn.disabled = true; btn.classList.add("busy"); btn.textContent = "Reading…";
+    var finish = function (p, note) {
+      btn.disabled = false; btn.classList.remove("busy"); btn.textContent = "Add";
+      p.raw = text.slice(0, 1000); $("fin-text").value = ""; $("fin-text").style.height = "";
+      openDraft(p, null, note);
+    };
+    var rough = "The AI couldn't be reached, so this is a rough guess. Check the details.";
+    if (!CAL_API) { finish(guessPay(text, today), rough); return; }
+    calPost({ action: "payParse", text: text, today: today }).then(function (r) {
+      if (r && r.ok && r.pay) finish(r.pay); else finish(guessPay(text, today), rough);
+    }).catch(function () { finish(guessPay(text, today), rough); });
+  });
+  $("fin").addEventListener("click", function (e) {
+    var b = e.target.closest(".pay button"); if (!b) return;
+    var id = b.closest(".pay").dataset.id, p = pays.filter(function (x) { return x.id === id; })[0]; if (!p) return;
+    if (b.dataset.act === "edit") { openDraft(p, id); return; }
+    if (b.dataset.act === "status") {
+      var nowDone = p.status === "pending", patch = { status: nowDone ? "done" : "pending", updatedAt: Date.now() };
+      if (nowDone) patch.date = ymd(new Date());   // the money moved today
+      paysRef().doc(id).update(patch).catch(function () { setStatus("Couldn't update that payment.", true); });
+      return;
+    }
+    if (b.dataset.act === "del") {
+      if (!b.classList.contains("sure")) {
+        b.classList.add("sure"); b.textContent = "Delete?";
+        setTimeout(function () { if (b.isConnected) { b.classList.remove("sure"); b.innerHTML = TRASH; } }, 3000);
+        return;
+      }
+      paysRef().doc(id).delete().catch(function () { setStatus("Couldn't delete that payment.", true); });
+    }
+  });
+  $("fin-csv").addEventListener("click", function () {
+    var cols = ["date", "dir", "amount", "currency", "who", "what", "category", "method", "status", "due", "project", "notes"];
+    var cell = function (v) { v = v == null ? "" : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    var rows = pays.slice().sort(function (a, b) { return (a.date || "").localeCompare(b.date || ""); }).map(function (p) {
+      var r = Object.assign({}, p, { dir: p.dir === "in" ? "Incoming" : "Outgoing", status: payLabel(p) });
+      return cols.map(function (c) { return cell(r[c]); }).join(",");
+    });
+    var head = ["Date", "Direction", "Amount", "Currency", "Who", "For", "Category", "Paid with", "Status", "Due", "Project", "Notes"].join(",");
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([head + "\n" + rows.join("\n") + "\n"], { type: "text/csv" }));
+    a.download = "chasyn-payments-" + ymd(new Date()) + ".csv";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  });
+
   auth.onAuthStateChanged(function (u) {
     user = u;
     canEdit = !!u;   // the database rules have the final say; a refused write shows a message
     setEditMode();
     if (loaded) render();   // your own list moves to the top once we know who you are
-    if (u) { startMail(); startMusic(); startVlogs(); startCal(); startRoad(); startMeet(); startPhotos(); } else { stopMail(); stopMusic(); stopVlogs(); stopCal(); stopRoad(); stopMeet(); stopPhotos(); }
+    if (u) { startMail(); startMusic(); startVlogs(); startCal(); startRoad(); startMeet(); startPhotos(); startFin(); } else { stopMail(); stopMusic(); stopVlogs(); stopCal(); stopRoad(); stopMeet(); stopPhotos(); stopFin(); }
   });
 })();
 </script>
