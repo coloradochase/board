@@ -40,7 +40,7 @@ These notes carry over everything we set up together in claude.ai, so a new sess
 
 - Firebase project `chasyn-board` (Blaze plan): Firestore + Google sign-in + Storage.
   Only accounts listed in Firestore `config/editors` can read or write (rules use `isEditor()`).
-- Collections: tasks, emails, emailsMeta, emailsHidden, emailsPrefs, events, roadmap, meetings, songs, songFiles, vlogs, headerPhotos, config.
+- Collections: tasks, emails, emailsMeta, emailsHidden, emailsPrefs, events, roadmap, meetings, songs, songFiles, vlogs, headerPhotos, teamColors, config.
 - Storage paths: `songs/{songId}/`, `vlogs/{vlogId}/` (thumbnails), `meetings/{meetId}/` (saved recordings), `photos/` (header reel, switched off with `REEL_ON = false`).
 - Apps Script (runs as Chase):
   - `syncEmails` every 15 minutes: Gmail threads from the last 14 days, judged and titled by Gemini, written to `emails`. Cards are never deleted by the sync, only by the X on the board. One card per email chain (`threadKey`), out-of-office replies skipped.
@@ -49,9 +49,15 @@ These notes carry over everything we set up together in claude.ai, so a new sess
   - `MEET_MODELS` = gemini-3.5-flash, gemini-flash-latest, gemini-flash-lite-latest. Gemini key is Script Property `GEMINI_API_KEY` (free tier, "Chasyn Free" Google Cloud project). `TEAM` property: "Chase (artist), Becca (manager), Sam, Carson, Ryan".
   - One-off helpers you can run from the editor: backfill, tidyTitles, mergeDuplicates, meetingPeople, retryMeetingNow, fixMeetingPeople, addTeamMember.
 
+## Design
+
+- The Dec 2026 restyle ("Warm minimal": softer palette, rounder cards, sliding tab pill with a white ring, redder urgent rows, team color chips) is one labeled CSS block at the end of the `<style>` in todo/index.html, plus the tab-pill script at the end of the page. The design before it is git tag `design-original`.
+- Preview UI changes locally with Firebase mocked before pushing, and let Chase approve them.
+
 ## Team
 
-PEOPLE in todo/index.html: Chase, Becca, Sam, Carson, Ryan. Colors (TEAM_COLOR): Chase #d9692b, Becca #b84f92, Sam #2f80c9, Carson #2e9a68, Ryan #7b5bd6.
+PEOPLE in todo/index.html: Chase, Becca, Sam, Carson, Ryan. Default colors (TEAM_COLOR): Chase #d9692b, Becca #b84f92, Sam #2f80c9, Carson #2e9a68, Ryan #7b5bd6.
+Each person can click their own name to pick a color from COLOR_CHOICES (8 colors, only ones nobody else has). Picks are saved in Firestore `teamColors/{name}` and every element with `data-person="Name"` gets that color through `--pc`.
 Ryan's email is mapped in `EMAIL_NAME` so his own list shows first when he signs in. Ryan is the default vlog editor.
 
 ## Testing

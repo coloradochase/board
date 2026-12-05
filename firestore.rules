@@ -149,6 +149,15 @@ service cloud.firestore {
         && request.resource.data.url is string && request.resource.data.url.matches('^https://firebasestorage[.]googleapis[.]com/.+');
     }
 
+    // Team colors: each person's name color, picked by clicking your own name. Anyone can see them; the team changes them.
+    match /teamColors/{name} {
+      allow read: if true;
+      allow create, update: if isEditor()
+        && name in ['Becca', 'Sam', 'Carson', 'Chase', 'Ryan']
+        && request.resource.data.keys().hasOnly(['color', 'updatedAt'])
+        && request.resource.data.color is string && request.resource.data.color.matches('^#[0-9a-fA-F]{6}$');
+    }
+
     // The team list itself is private; only the rules above read it.
     match /config/{doc} {
       allow read, write: if false;
