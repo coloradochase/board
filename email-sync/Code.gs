@@ -301,30 +301,32 @@ function findPaymentInMail(pay, text) {
   var words = String(pay.what + ' ' + pay.project).toLowerCase().match(/[a-z]{4,}/g) || [];
   var skip = { show: 1, payment: 1, paid: 1, fee: 1, waiting: 1, come: 1, coming: 1, trip: 1, money: 1 };
   var extra = words.filter(function (w) { return !skip[w]; }).slice(0, 2);
-  var queries = [];
+  var queries = [], money = '("$" OR fee OR rate OR budget OR invoice OR agreement OR contract OR payment)';
+  if (extra.length) queries.push('"' + name + '" (' + extra.join(' OR ') + ') ' + money + ' newer_than:1y -in:chats');
+  queries.push('"' + name + '" ' + money + ' newer_than:1y -in:chats');
   if (extra.length) queries.push('"' + name + '" (' + extra.join(' OR ') + ') newer_than:1y -in:chats');
-  queries.push('"' + name + '" newer_than:1y -in:chats');
   var ids = [], seen = {};
   queries.forEach(function (q) {
-    if (ids.length >= 5) return;
-    var res = Gmail.Users.Threads.list('me', { q: q, maxResults: 6 });
-    (res.threads || []).forEach(function (t) { if (!seen[t.id] && ids.length < 5) { seen[t.id] = 1; ids.push(t.id); } });
+    if (ids.length >= 8) return;
+    var res = Gmail.Users.Threads.list('me', { q: q, maxResults: 8 });
+    (res.threads || []).forEach(function (t) { if (!seen[t.id] && ids.length < 8) { seen[t.id] = 1; ids.push(t.id); } });
   });
   if (!ids.length) return { found: false, searched: 0, summary: 'No emails mention ' + name + ' in the last year.' };
-  var threads = ids.map(function (id) { var d = describe(id, '', FIN_OWNER); return { id: id, subject: d.subject, people: d.people, messages: d.messages }; });
+  var threads = ids.map(mailContext);
   var prompt = 'Chase (artist name Chasyn, a Denver DJ) is waiting to be paid. His note: "' + text + '".\n' +
     'What we know so far: ' + JSON.stringify({ who: pay.who, amount: pay.amount, what: pay.what, date: pay.date }) + '.\n' +
-    'Below are recent email threads from his Gmail that mention ' + name + '. Find the one about this payment (the deal, offer, contract, invoice or booking) and pull out:\n' +
-    '- "found": true only if a thread clearly matches this payment.\n' +
-    '- "thread": the id of that thread.\n' +
-    '- "amount": the agreed fee as a number (what Chase is owed in total, before any deposit already received), 0 if not stated.\n' +
+    'Below are email threads from his Gmail that mention ' + name + '. Each has "moneyLines" (every line in the whole thread that mentions money, oldest first, with who wrote it and when) and the latest "messages". ' +
+    'Find the deal behind this payment (offer, negotiation, contract, invoice or booking). The fee is often agreed in an earlier email of a long negotiation, or in a different thread from the signed contract notice, so check every thread.\n' +
+    '- "found": true only if the emails clearly match this payment.\n' +
+    '- "thread": the id of the thread where the deal was agreed (prefer the conversation with the people over automated signing notices).\n' +
+    '- "amount": the FINAL agreed fee as a number, what Chase will be paid in total (if they countered and then accepted a higher number, use the accepted one). 0 only if no number was ever agreed.\n' +
     '- "currency": 3-letter code.\n' +
     '- "date": YYYY-MM-DD the deal was agreed or the work happens (show or shoot date), "" if unclear.\n' +
     '- "due": YYYY-MM-DD the payment is due if stated (for example net 30 after the event), otherwise "".\n' +
     '- "what": short description, max 60 characters, e.g. "Orlando brand trip". No em dashes.\n' +
     '- "project": the campaign, show or event name if any.\n' +
     '- "notes": one short line with useful terms: deposit, invoice number, who to chase for payment. No em dashes.\n' +
-    '- "summary": one plain sentence telling Chase what you found and where, max 160 characters. No em dashes.\n\n' +
+    '- "summary": one plain sentence telling Chase what was agreed, by whom and when, max 160 characters. Never mention thread ids. No em dashes.\n\n' +
     'Threads (JSON):\n' + JSON.stringify(threads);
   var body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json',
     responseSchema: { type: 'OBJECT', properties: {
@@ -334,7 +336,7 @@ function findPaymentInMail(pay, text) {
   var p = JSON.parse(callGemini(geminiKey(), body));
   var hit = threads.filter(function (t) { return t.id === p.thread; })[0];
   if (!p.found || !hit) return { found: false, searched: threads.length, summary: String(p.summary || 'Nothing in your email matched this payment.').slice(0, 200) };
-  var last = hit.messages[hit.messages.length - 1] || {};
+  var last = hit.messages[hit.messages.length - 1] || {};   // who wrote last in that conversation
   var ymdOk = function (v) { return /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : ''; };
   var clean = function (v, n) { return String(v || '').replace(/—/g, ',').slice(0, n); };
   return {
@@ -344,6 +346,27 @@ function findPaymentInMail(pay, text) {
     pay: { amount: Math.max(0, Math.round((+p.amount || 0) * 100) / 100), currency: /^[A-Z]{3}$/.test(p.currency || '') ? p.currency : '',
       date: ymdOk(p.date), due: ymdOk(p.due), what: clean(p.what, 200), project: clean(p.project, 80), notes: clean(p.notes, 500) }
   };
+}
+// One email thread for the payment lookup: every money mention in the whole thread, plus the last few messages.
+function mailContext(id) {
+  var t = Gmail.Users.Threads.get('me', id, { format: 'full' }), msgs = t.messages || [];
+  var subject = '', lines = [], seen = {}, latest = [];
+  var MONEY = /(\$\s?\d|\d[\d,.]*\s?(usd|dollars|k\b)|\b(fee|rate|budget|invoice|payment|paid|pay|net ?\d\d|deposit|compensation|flat)\b)/i;
+  msgs.forEach(function (m, i) {
+    var h = headers(m.payload), when = new Date(Number(m.internalDate)).toISOString().slice(0, 10);
+    var who = (h.from || '').replace(/<.*>/, '').replace(/"/g, '').trim() || h.from || '';
+    if (i === 0) subject = h.subject || '(no subject)';
+    var text = stripQuoted(bodyText(m.payload));
+    text.split(/\n+|(?<=[.!?])\s+/).forEach(function (ln) {
+      ln = ln.replace(/^[>\s*]+/, '').replace(/\s+/g, ' ').trim();
+      if (ln.length < 6 || ln.length > 400 || !MONEY.test(ln)) return;
+      var key = ln.toLowerCase().replace(/[^a-z0-9$]/g, '');
+      if (seen[key]) return; seen[key] = 1;
+      lines.push(when + ' ' + who + ': ' + ln);
+    });
+    if (i >= msgs.length - 4) latest.push({ from: who, date: when, text: clip(text, 900) });
+  });
+  return { id: id, subject: subject, messageCount: msgs.length, moneyLines: lines.slice(-40), messages: latest };
 }
 var PAY_CATS = ['Editing', 'Production', 'Mixing & Mastering', 'Musicians', 'Crew', 'Management', 'Marketing & Ads', 'Travel', 'Gear', 'Software', 'Fees',
   'Show fee', 'Streaming & Royalties', 'Brand deal', 'Merch', 'Sync & Licensing', 'Production work', 'Other'];
