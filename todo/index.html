@@ -979,9 +979,10 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
 .pname.mine:hover { filter: brightness(1.08); }
 .pname.mine:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .person-sheet .section-label > span:first-child { display: inline-flex; align-items: center; }
-.assign.set[data-person] { background: var(--pc); color: #fff; }
-.assign .unassign { position: relative; z-index: 2; display: grid; place-items: center; width: 16px; height: 16px; margin: 0 -4px 0 5px; padding: 0; border: 0; border-radius: 50%; background: rgba(255,255,255,.22); color: #fff; font: 600 12px/1 var(--body); cursor: pointer; }
-.assign .unassign:hover { background: rgba(255,255,255,.4); }
+/* Assigned task: just the person icon in that person's color (click it to reassign or pick Nobody) */
+.assign.set[data-person], .row > .assign.set[data-person] { width: 26px; padding: 0; background: color-mix(in srgb, var(--pc) 18%, transparent); color: var(--pc); }
+.assign.set[data-person]:hover { background: color-mix(in srgb, var(--pc) 30%, transparent); }
+.assign.set[data-person] svg { width: 16px; height: 16px; stroke-width: 1.8; }
 .person-empty { margin: 0; padding: 14px 18px; color: var(--muted); font-size: 13.5px; }
 .who .pname { height: 24px; font-size: 12px; }
 .color-pop { position: absolute; z-index: 60; display: grid; grid-template-columns: repeat(4, 30px); gap: 8px; padding: 12px; border-radius: 14px; background: var(--sheet); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,.3); }
@@ -1240,6 +1241,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
   var TICK = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7.5l2.6 2.5L11 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var FLAG = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 13V1.8M3 2h7.5l-1.6 2.6L10.5 7.2H3"/></svg>';
   var PEOPLE = ["Chase", "Becca", "Sam", "Carson", "Ryan"];
+  var PERSON_SET = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.2" r="2.6"/><path d="M3 13.5c.6-2.6 2.6-4 5-4s4.4 1.4 5 4"/></svg>';   // assigned: same person, no plus
   var PERSON = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="5.2" r="2.6"/><path d="M2 13.5c.6-2.6 2.6-4 5-4 1 0 1.9.2 2.6.7M12.5 9.5v4M10.5 11.5h4"/></svg>';
   var NOTE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h7l3 3v8H3z"/><path d="M5.5 8h5M5.5 10.5h3.5"/></svg>';
   var TRASH = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>';
@@ -1318,7 +1320,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
   function assignChip(t) {
     var who = PEOPLE.indexOf(t.assignee) >= 0 ? t.assignee : "";
     return '<label class="assign' + (who ? ' set' : '') + '"' + (who ? ' data-person="' + who + '"' : '') + ' title="' + (who ? 'Assigned to ' + who : 'Assign to someone') + '">' +
-      (who ? '<span>' + who + '</span>' + (canEdit ? '<button class="unassign" type="button" aria-label="Unassign ' + who + '" title="Unassign">&times;</button>' : '') : PERSON) +
+      (who ? PERSON_SET + '<span class="sr-only">' + who + '</span>' : PERSON) +
       '<select aria-label="Assign to"' + (canEdit ? '' : ' disabled') + '><option value="">Nobody</option>' +
       PEOPLE.map(function (p) { return '<option' + (p === who ? ' selected' : '') + '>' + p + '</option>'; }).join('') + '</select></label>';
   }
@@ -1648,8 +1650,6 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
         var open = sorted().open;
         write(id, { done: false, doneAt: DEL, order: open.length ? (open[open.length - 1].order || 0) + 1000 : 1000 });
       } else completeTask(li, id);
-    } else if (e.target.closest(".unassign")) {
-      e.preventDefault(); write(id, { assignee: DEL });
     } else if (e.target.closest(".note-btn")) {
       notingId = id; render();
       var ta = document.getElementById("note-" + id); if (ta) { ta.focus(); grow(ta); }
