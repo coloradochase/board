@@ -980,6 +980,9 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
 .pname.mine:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .person-sheet .section-label > span:first-child { display: inline-flex; align-items: center; }
 .assign.set[data-person] { background: var(--pc); color: #fff; }
+.assign .unassign { position: relative; z-index: 2; display: grid; place-items: center; width: 16px; height: 16px; margin: 0 -4px 0 5px; padding: 0; border: 0; border-radius: 50%; background: rgba(255,255,255,.22); color: #fff; font: 600 12px/1 var(--body); cursor: pointer; }
+.assign .unassign:hover { background: rgba(255,255,255,.4); }
+.person-empty { margin: 0; padding: 14px 18px; color: var(--muted); font-size: 13.5px; }
 .who .pname { height: 24px; font-size: 12px; }
 .color-pop { position: absolute; z-index: 60; display: grid; grid-template-columns: repeat(4, 30px); gap: 8px; padding: 12px; border-radius: 14px; background: var(--sheet); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,.3); }
 .color-pop p { grid-column: 1 / -1; margin: 0 0 2px; font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
@@ -1315,7 +1318,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
   function assignChip(t) {
     var who = PEOPLE.indexOf(t.assignee) >= 0 ? t.assignee : "";
     return '<label class="assign' + (who ? ' set' : '') + '"' + (who ? ' data-person="' + who + '"' : '') + ' title="' + (who ? 'Assigned to ' + who : 'Assign to someone') + '">' +
-      (who ? '<span>' + who + '</span>' : PERSON) +
+      (who ? '<span>' + who + '</span>' + (canEdit ? '<button class="unassign" type="button" aria-label="Unassign ' + who + '" title="Unassign">&times;</button>' : '') : PERSON) +
       '<select aria-label="Assign to"' + (canEdit ? '' : ' disabled') + '><option value="">Nobody</option>' +
       PEOPLE.map(function (p) { return '<option' + (p === who ? ' selected' : '') + '>' + p + '</option>'; }).join('') + '</select></label>';
   }
@@ -1341,7 +1344,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     });
     order.forEach(function (p) {
       var items = open.filter(function (t) { return t.assignee === p; });
-      if (!items.length) return;   // only people with something to do
+      if (!items.length && p !== me) return;   // only people with something to do (your own list always shows)
       var c = document.createElement("section");
       c.className = "sheet person-sheet"; c.setAttribute("aria-label", p + "'s tasks");
       c.innerHTML = '<div class="section-label"><span></span><span class="n"></span></div>';
@@ -1350,6 +1353,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
       if (p === me) { nm.firstChild.classList.add("mine"); nm.firstChild.setAttribute("role", "button"); nm.firstChild.tabIndex = 0; nm.firstChild.title = "Change your color"; }
       if (p === me) c.querySelector(".section-label span").insertAdjacentHTML("beforeend", '<i class="you">You</i>');
       c.querySelector(".section-label .n").textContent = items.length + (items.length === 1 ? " task" : " tasks");
+      if (!items.length) c.insertAdjacentHTML("beforeend", '<p class="person-empty">Nothing assigned to you right now.</p>');
       var ol = document.createElement("ol"); ol.className = "person-list";
       items.forEach(function (t, i) { ol.appendChild(itemEl(t, i, false)); });
       c.appendChild(ol); (p === me ? mine : box).appendChild(c);
@@ -1369,8 +1373,12 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
     var p = $("pup"); p.classList.remove("petted"); void p.offsetWidth; p.classList.add("petted");
     setTimeout(function () { p.classList.remove("petted"); }, 520);
   });
+  var renderWaiting = false;
   function render() {
     if (dragging || animating) return;
+    var ae = document.activeElement;
+    if (ae && ae.matches && ae.matches(".assign select")) { renderWaiting = true; return; }   // a name dropdown is open: redraw once it closes
+    renderWaiting = false;
     var active = document.activeElement, keep = null;
     if (active && active.closest && active.closest(".item")) {
       keep = { id: active.closest(".item").dataset.id, cls: active.className.split(" ")[0], start: active.selectionStart, end: active.selectionEnd, value: active.value };
@@ -1640,6 +1648,8 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
         var open = sorted().open;
         write(id, { done: false, doneAt: DEL, order: open.length ? (open[open.length - 1].order || 0) + 1000 : 1000 });
       } else completeTask(li, id);
+    } else if (e.target.closest(".unassign")) {
+      e.preventDefault(); write(id, { assignee: DEL });
     } else if (e.target.closest(".note-btn")) {
       notingId = id; render();
       var ta = document.getElementById("note-" + id); if (ta) { ta.focus(); grow(ta); }
@@ -1696,6 +1706,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
       else write(t.id, { assignee: DEL });
     });
     list.addEventListener("focusout", function (e) {
+      if (renderWaiting && e.target.matches && e.target.matches(".assign select")) setTimeout(function () { if (renderWaiting) render(); }, 0);
       if (e.target.classList.contains("title")) saveTitle(e.target);
       if (e.target.classList.contains("note")) {
         saveNote(e.target, true); grow(e.target);
