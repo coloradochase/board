@@ -8,6 +8,7 @@ These notes carry over everything we set up together in claude.ai, so a new sess
 - No em dashes anywhere he reads them (replies, UI text, commit messages). Use commas, colons and periods.
 - Targeted, surgical edits. Don't rewrite whole files or redesign things he didn't ask about.
 - Do the work, test it, publish it, then tell him in plain words what changed. He's not a developer.
+- Never hand him technical steps (running functions in the Apps Script editor, terminal commands, publishing rules). Do them yourself with clasp, gh and tools/. Only real sign-in or approval screens are his.
 - Never paste or type API keys or passwords. He does those himself (Script Properties, consoles).
 - He approves OAuth, billing and permission prompts himself.
 
@@ -34,7 +35,9 @@ These notes carry over everything we set up together in claude.ai, so a new sess
   - Functions still run from the editor's function picker (pick by name, then Run; never click Debug).
   - Changes that affect the web app (`doPost`) need a new version of the existing deployment so the URL stays the same (`CAL_API` in todo/index.html).
     Use `clasp list-deployments` to find its id, then `clasp update-deployment <id>`, or Deploy > Manage deployments > edit > New version in the editor.
-- Rules: change `firestore.rules` / `storage.rules`, copy the text into the matching `RULES` string in Code.gs, then run `publishRules()` or `publishStorageRules()` from the editor. Don't use the Firebase console Publish button (unreliable).
+- Rules: change `firestore.rules`, copy the text into the matching `RULES` string in Code.gs (keep the mirror in step), clasp push, then publish
+  them yourself with `python3 -I tools/publish_rules.py firestore.rules` (same calls as `publishRules()`, using clasp's Google sign-in; it prints the
+  previous ruleset name for rollback). Check with an unauthenticated REST read. Don't use the Firebase console Publish button (unreliable).
 
 ## Backend
 
