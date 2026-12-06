@@ -1010,6 +1010,19 @@ body:not([data-tab="finance"]) .fin { display: none; }
 .pay-grid .amt-in { font: 600 16px var(--mono); }
 .pay-form-f { display: flex; align-items: center; gap: 10px; }
 .pay-raw { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-items { display: flex; flex-direction: column; gap: 6px; }
+.pf-items-h { display: flex; align-items: center; justify-content: space-between; font: 600 10.5px var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.pf-item { display: grid; grid-template-columns: 140px minmax(0, 1.3fr) minmax(0, 1fr) 110px 32px; gap: 8px; align-items: center; }
+.pf-item input { font: 14px var(--body); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px; outline: none; min-width: 0; width: 100%; box-sizing: border-box; }
+.pf-item input:focus { border-color: var(--accent); }
+.pf-item .pi-amt { font: 600 14px var(--mono); text-align: right; }
+.pf-item .pi-x { width: 32px; height: 32px; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; padding: 0; }
+.pf-item .pi-x:hover { background: var(--accent-soft); color: var(--urgent, #e5534b); }
+.pf-item .pi-x svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 1.8; fill: none; }
+.pf-add-item { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; font: 600 12.5px var(--body); color: var(--accent); background: none; border: 1px dashed var(--line); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+.pf-add-item:hover { border-color: var(--accent); }
+@media (max-width: 600px) { .pf-item { grid-template-columns: minmax(0, 1fr) 96px 32px; grid-template-areas: "d a x" "w l l"; padding-bottom: 6px; border-bottom: 1px dashed var(--line); }
+  .pf-item .pi-date { grid-area: d; } .pf-item .pi-who { grid-area: w; } .pf-item .pi-what { grid-area: l; } .pf-item .pi-amt { grid-area: a; } .pf-item .pi-x { grid-area: x; } }
 .pf-cancel { font: 600 13px var(--body); color: var(--muted); background: none; border: 0; padding: 8px 10px; cursor: pointer; }
 .pf-cancel:hover { color: var(--ink); }
 .pay-seg button[data-dir="in"].on { background: var(--in); }
@@ -5357,8 +5370,37 @@ body:not([data-tab="finance"]) .fin { display: none; }
       '<label id="pf-due-l"' + (d.status === "pending" ? "" : " hidden") + '>Due<input id="pf-due" type="date"' + val("due") + '></label>' +
       f("Project", '<input id="pf-project" maxlength="80" placeholder="Song, vlog, show"' + val("project") + '>') +
       f("Notes", '<input id="pf-notes" maxlength="2000" placeholder="Anything else"' + val("notes") + '>', true) +
-      '</div><div class="pay-form-f"><span class="pay-raw">' + (d.raw ? "“" + esc(d.raw) + "”" : "") + '</span>' +
+      '</div>' + itemsBox(d) + '<div class="pay-form-f"><span class="pay-raw">' + (d.raw ? "“" + esc(d.raw) + "”" : "") + '</span>' +
       '<button type="button" class="pf-cancel" id="pf-cancel">Cancel</button><button type="submit" class="pf-save">' + (finEditing ? "Save changes" : "Save payment") + '</button></div></form>';
+  }
+  // Line items of a grouped payment (like the Orlando Trip): edit, remove or add charges; the total follows them.
+  function itemsBox(d) {
+    if (!Array.isArray(d.items) || !d.items.length) return "";
+    return '<div class="pf-items" id="pf-items"><div class="pf-items-h"><span>Charges</span><span id="pf-items-total">' + money(itemsTotal(d.items)) + '</span></div>' +
+      d.items.map(function (it) {
+        return '<div class="pf-item"><input class="pi-date" type="date" aria-label="Date" value="' + esc(it.date || "") + '">' +
+          '<input class="pi-who" maxlength="120" placeholder="Where" aria-label="Where" value="' + esc(it.who || "") + '">' +
+          '<input class="pi-what" maxlength="200" placeholder="Like Hotel, Food" aria-label="What" value="' + esc(it.what || "") + '">' +
+          '<input class="pi-amt" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0.00" aria-label="Amount" value="' + (it.amount === "" || it.amount == null ? "" : (+it.amount).toFixed(2)) + '">' +
+          '<button type="button" class="pi-x" data-act="item-x" aria-label="Remove this charge">' + XICON + '</button></div>';
+      }).join("") + '<button type="button" class="pf-add-item" id="pf-add-item">+ Add line item</button></div>';
+  }
+  function itemsTotal(its) { return Math.round(its.reduce(function (a, it) { return a + (+it.amount || 0); }, 0) * 100) / 100; }
+  function readItems() {
+    return Array.prototype.map.call(document.querySelectorAll("#pf-items .pf-item"), function (r) {
+      var q = function (c) { return r.querySelector(c).value.trim(); };
+      return { date: /^\d{4}-\d{2}-\d{2}$/.test(q(".pi-date")) ? q(".pi-date") : "", who: q(".pi-who").slice(0, 120), what: q(".pi-what").slice(0, 200),
+        amount: Math.max(0, Math.round((parseFloat(q(".pi-amt")) || 0) * 100) / 100) };
+    });
+  }
+  function chargesText(its) {
+    var ds = its.map(function (it) { return it.date; }).filter(Boolean).sort();
+    return its.length + (its.length === 1 ? " charge" : " charges") + (ds.length ? ", " + fmtDay(ds[0]) + (ds[ds.length - 1] !== ds[0] ? " to " + fmtDay(ds[ds.length - 1]) : "") : "");
+  }
+  function itemsChanged() {   // keep the amount (and the "5 charges, Nov 4 to Nov 11" line) in step while typing
+    var its = readItems(), t = itemsTotal(its);
+    $("pf-amount").value = t.toFixed(2); $("pf-items-total").textContent = money(t);
+    var w = $("pf-what"); if (/^\d+ charges?\b/.test(w.value.trim()) || !w.value.trim()) w.value = chargesText(its);
   }
   var MAILICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="3" width="13" height="10" rx="1.5"/><path d="M2 4l6 5 6-5"/></svg>';
   function mailBox() {
@@ -5375,7 +5417,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
       who: g("pf-who"), what: g("pf-what"), date: /^\d{4}-\d{2}-\d{2}$/.test(g("pf-date")) ? g("pf-date") : ymd(new Date()),
       category: g("pf-category"), method: g("pf-method"), status: st, due: st === "pending" ? g("pf-due") : "",
       project: g("pf-project"), notes: g("pf-notes")
-    });
+    }, $("pf-items") ? { items: readItems() } : {});
   }
   function openDraft(p, editId, note) {
     finEditing = editId || null; if (editId) finMail = null;
@@ -5388,6 +5430,16 @@ body:not([data-tab="finance"]) .fin { display: none; }
   $("fin-draft").addEventListener("click", function (e) {
     var b = e.target.closest("button"); if (!b) return;
     if (b.id === "pf-cancel") { closeDraft(); return; }
+    if (b.id === "pf-add-item" || b.dataset.act === "item-x") {
+      var row = b.closest(".pf-item"), at = row ? Array.prototype.indexOf.call(row.parentNode.querySelectorAll(".pf-item"), row) : -1;
+      finDraft = readDraft();
+      if (at >= 0) finDraft.items.splice(at, 1);
+      else finDraft.items.push({ date: (finDraft.items[finDraft.items.length - 1] || {}).date || ymd(new Date()), who: "", what: "", amount: "" });
+      if (!finDraft.items.length) finDraft.items = [{ date: ymd(new Date()), who: "", what: "", amount: "" }];   // keep one row to type in
+      drawDraft(); itemsChanged();
+      if (at < 0) { var rs = document.querySelectorAll("#pf-items .pf-item"); rs[rs.length - 1].querySelector(".pi-who").focus(); }
+      return;
+    }
     if (b.dataset.dir && b.dataset.dir !== finDraft.dir) {
       finDraft = readDraft(); finDraft.dir = b.dataset.dir;
       var cats = finDraft.dir === "in" ? PAY_CATS_IN : PAY_CATS_OUT;
@@ -5395,11 +5447,16 @@ body:not([data-tab="finance"]) .fin { display: none; }
       drawDraft();
     }
   });
+  $("fin-draft").addEventListener("input", function (e) { if (e.target.closest(".pf-item")) itemsChanged(); });
   $("fin-draft").addEventListener("change", function (e) { if (e.target.id === "pf-status") $("pf-due-l").hidden = e.target.value !== "pending"; });
   $("fin-draft").addEventListener("keydown", function (e) { if (e.key === "Escape") closeDraft(); });
   $("fin-draft").addEventListener("submit", function (e) {
     e.preventDefault();
     var d = readDraft(), now = Date.now(), old = finEditing && pays.filter(function (p) { return p.id === finEditing; })[0];
+    if (d.items) {
+      d.items = d.items.filter(function (it) { return it.amount || it.who || it.what; }).sort(function (x, y) { return (x.date || "").localeCompare(y.date || ""); });
+      if (d.items.length) { d.amount = itemsTotal(d.items); if (/^\d+ charges?\b/.test(d.what) || !d.what) d.what = chargesText(d.items); }
+    }
     if (!d.amount) { $("pf-amount").focus(); return; }
     var rec = { dir: d.dir === "in" ? "in" : "out", amount: d.amount, currency: /^[A-Z]{3}$/.test(d.currency || "") ? d.currency : "USD", date: d.date, status: d.status,
       who: d.who.slice(0, 80), what: d.what.slice(0, 200), category: d.category.slice(0, 40), method: d.method.slice(0, 30), due: d.due, project: d.project.slice(0, 80),
