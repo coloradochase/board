@@ -32,6 +32,17 @@ service cloud.firestore {
       allow delete: if isEditor();
     }
 
+    // Dividers between to-dos: a name and a color, team only (kept out of tasks so the TV board never shows them).
+    match /dividers/{divId} {
+      allow read, delete: if isEditor();
+      allow create, update: if isEditor()
+        && request.resource.data.keys().hasOnly(['title', 'color', 'order', 'assignee', 'createdAt', 'updatedAt'])
+        && request.resource.data.title is string && request.resource.data.title.size() <= 80
+        && request.resource.data.color is string && request.resource.data.color.matches('^#[0-9a-fA-F]{6}$')
+        && request.resource.data.order is number
+        && (!('assignee' in request.resource.data) || request.resource.data.assignee in ['Becca', 'Sam', 'Carson', 'Chase', 'Ryan']);
+    }
+
     // Email cards: team only. Only the Email Sync script (running as the
     // project owner) writes them, so nobody can change them from the page.
     match /emails/{threadId} {

@@ -1280,6 +1280,34 @@ body:not([data-tab="finance"]) .fin { display: none; }
 @media (prefers-reduced-motion: reduce) { .tab-pill:not(.no-anim) { transition: none; } }
 .tab-pill::before { content: ""; position: absolute; left: 12px; right: 12px; top: 0; height: 2px; border-radius: 0 0 2px 2px; background: var(--accent); }
 @media (max-width: 700px) { .tabs { gap: 2px; } .tabs button { flex: 1 0 auto; padding: 10px 13px 11px; } }
+
+/* To-do dividers: hover the line between two tasks for a yellow +, then name the divider and pick its color. */
+.gap-add { position: absolute; left: 0; right: 0; bottom: -7px; height: 14px; z-index: 4; border: 0; padding: 0; background: none; cursor: pointer; opacity: 0; transition: opacity .12s ease; }
+.gap-add::before { content: ""; position: absolute; left: 30px; right: 12px; top: 6px; border-top: 2px dashed #e8b931; }
+.gap-add span { position: absolute; left: 8px; top: -4px; width: 22px; height: 22px; border-radius: 50%; background: #e8b931; color: #1d1a14; font: 700 16px/22px var(--body); text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.gap-add:hover, .gap-add:focus-visible { opacity: 1; outline: none; }
+body.is-dragging .gap-add, .item.done .gap-add { display: none; }
+@media (hover: none) { .gap-add { display: none; } }
+.divline { --dc: #e8b931; position: relative; display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 6px; border-bottom: 1px solid var(--line); background: var(--sheet); }
+.divline .handle { flex: none; opacity: .5; }
+.divline:hover .handle { opacity: 1; }
+.div-rule { flex: none; width: 18px; border-top: 2px solid var(--dc); border-radius: 2px; }
+.div-rule.grow { flex: 1; width: auto; }
+.div-title { flex: none; min-width: 6ch; max-width: 60%; font: 700 15px var(--body); color: var(--dc); background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 4px 8px; outline: none; }
+.div-title::placeholder { color: color-mix(in srgb, var(--dc) 55%, transparent); font-weight: 600; }
+.div-title:hover:not([readonly]), .div-title:focus { border-color: var(--line); background: var(--bg); }
+.div-color, .div-x { flex: none; width: 28px; height: 28px; border: 0; border-radius: 8px; background: none; cursor: pointer; display: grid; place-items: center; padding: 0; color: var(--muted); }
+.div-color i { width: 16px; height: 16px; border-radius: 50%; background: var(--dc); box-shadow: 0 0 0 2px var(--sheet), 0 0 0 3px var(--line); }
+.div-x svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 1.8; fill: none; }
+.div-color:hover, .div-x:hover { background: var(--accent-soft); }
+.div-x:hover { color: var(--urgent, #e5534b); }
+.divline .div-x { opacity: 0; transition: opacity .12s ease; }
+.divline:hover .div-x, .divline:focus-within .div-x { opacity: 1; }
+@media (hover: none) { .divline .div-x { opacity: 1; } }
+.div-pal { position: absolute; right: 40px; top: calc(100% - 4px); z-index: 30; display: grid; grid-template-columns: repeat(5, 26px); gap: 8px; padding: 10px; background: var(--sheet); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+.div-pal button { width: 26px; height: 26px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; background: var(--sw); }
+.div-pal button.on { box-shadow: 0 0 0 2px var(--sheet), 0 0 0 4px var(--ink); }
+.divline.dragging { z-index: 5; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
 </style>
 </head>
 <body class="readonly">
@@ -1628,8 +1656,10 @@ body:not([data-tab="finance"]) .fin { display: none; }
         '<button class="icon-btn del" type="button" aria-label="Delete task">' + TRASH + '</button>';
     }
     li.appendChild(row);
+    if (canEdit && !isDone) li.insertAdjacentHTML("beforeend", gapBtn());
     return li;
   }
+  function gapBtn() { return '<button type="button" class="gap-add" aria-label="Add a divider here" title="Add a divider"><span>+</span></button>'; }
 
   function assignChip(t) {
     var who = groupOf(t);
@@ -1729,8 +1759,8 @@ body:not([data-tab="finance"]) .fin { display: none; }
       if (p === me) c.querySelector(".section-label span").insertAdjacentHTML("beforeend", '<i class="you">You</i>');
       c.querySelector(".section-label .n").textContent = items.length + (items.length === 1 ? " task" : " tasks");
       if (!items.length) c.insertAdjacentHTML("beforeend", '<p class="person-empty">Nothing assigned to you right now.</p>');
-      var ol = document.createElement("ol"); ol.className = "person-list";
-      items.forEach(function (t, i) { ol.appendChild(itemEl(t, i, false)); });
+      var ol = document.createElement("ol"), n = 0; ol.className = "person-list";
+      listOf(p).forEach(function (x) { ol.appendChild(x.isDiv ? divEl(x) : itemEl(x, n++, false)); });   // tasks with any dividers between them
       c.appendChild(ol); (p === me ? mine : box).appendChild(c);
     });
   }
@@ -1758,6 +1788,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
     if (active && active.closest && active.closest(".item")) {
       keep = { id: active.closest(".item").dataset.id, cls: active.className.split(" ")[0], start: active.selectionStart, end: active.selectionEnd, value: active.value };
     }
+    var dk = active && active.classList && active.classList.contains("div-title") ? { id: active.closest(".divline").dataset.div, value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
     var s = sorted();
     openList.innerHTML = "";
     var mine = s.open.filter(function (t) { return !groupOf(t); });
@@ -1795,6 +1826,11 @@ body:not([data-tab="finance"]) .fin { display: none; }
         el.focus();
         try { if (keep.start != null) el.setSelectionRange(keep.start, keep.end); } catch (e) {}
       }
+    }
+    var df = divFocus || (dk && dk.id);
+    if (df) {
+      var de = document.querySelector('.divline[data-div="' + df + '"] .div-title');
+      if (de) { if (dk && dk.id === df) de.value = dk.value; fitDiv(de); de.focus(); try { if (dk && dk.id === df) de.setSelectionRange(dk.start, dk.end); } catch (e) {} if (divFocus === df) divFocus = null; }
     }
     growAll();
   }
@@ -2124,7 +2160,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
     });
     list.addEventListener("keydown", function (e) {
       if (e.target.classList.contains("title") && e.key === "Enter") { e.preventDefault(); e.target.blur(); }
-      if (e.target.classList.contains("handle") && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      if (e.target.classList.contains("handle") && e.target.closest(".item") && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
         e.preventDefault(); moveBy(e.target.closest(".item").dataset.id, e.key === "ArrowUp" ? -1 : 1);
       }
     });
@@ -2173,17 +2209,104 @@ body:not([data-tab="finance"]) .fin { display: none; }
     remember({ label: "move " + n + " tasks", undo: { type: "many", ops: back }, redo: { type: "many", ops: ops } });
     runOp({ type: "many", ops: ops });
   }
-  function groupList(id) {   // the tasks shown in the same list as this one, in order
-    var me = find(id), g = me ? groupOf(me) : "";
-    return sorted().open.filter(function (t) { return groupOf(t) === g; });
+  function groupList(id) {   // the tasks (and dividers) shown in the same list as this one, in order
+    var me = find(id), dv = !me && divFind(id), g = me ? groupOf(me) : dv ? groupOf(dv) : "";
+    return listOf(g);
+  }
+  function listOf(g) {
+    var ts = sorted().open.filter(function (t) { return groupOf(t) === g; });
+    var ds = canEdit ? dividers.filter(function (d) { return groupOf(d) === g; }) : [];
+    return ds.length ? ts.concat(ds).sort(function (a, b) { return (a.order || 0) - (b.order || 0); }) : ts;
   }
   function moveBy(id, delta) {
     if (!canEdit) return;
     var open = groupList(id), i = open.findIndex(function (t) { return t.id === id; });
     var j = i + delta; if (i < 0 || j < 0 || j >= open.length) return;
+    if (divFind(id)) { divSet(id, { order: orderFor(open, j, id) }, "move divider"); var hd = document.querySelector('.divline[data-div="' + id + '"] .handle'); if (hd) hd.focus(); return; }
     write(id, { order: orderFor(open, j, id) });
     var h = document.querySelector('.item[data-id="' + id + '"] .handle'); if (h) h.focus();
   }
+  // ---------- dividers: a named, colored line between tasks (team only, kept apart from the TV board's tasks) ----------
+  var dividers = [], divUnsub = null, divFocus = null, divPal = null;
+  var DIV_YELLOW = "#e8b931", DIV_COLORS = ["#e8b931", "#e8833a", "#e5534b", "#d96aa7", "#8b6fe0", "#3f8fe0", "#2bb3a3", "#4caf68", "#a07a52", "#8a8a8a"];
+  function divRef(id) { return col.firestore.collection("dividers").doc(id); }
+  function divFind(id) { for (var i = 0; i < dividers.length; i++) if (dividers[i].id === id) return dividers[i]; return null; }
+  function startDivs() {
+    if (divUnsub) return;
+    divUnsub = col.firestore.collection("dividers").onSnapshot(function (snap) {
+      dividers = snap.docs.map(function (d) { return Object.assign({}, d.data(), { id: d.id, isDiv: true }); });
+      keepShadow("dividers", snap.docs.map(function (d) { return Object.assign({}, d.data(), { id: d.id }); }));
+      if (loaded) render();
+    }, function () {});
+  }
+  function stopDivs() { if (divUnsub) { divUnsub(); divUnsub = null; } dividers = []; }
+  function divEl(d) {
+    var li = document.createElement("li");
+    li.className = "divline"; li.dataset.div = d.id;
+    li.style.setProperty("--dc", /^#[0-9a-fA-F]{6}$/.test(d.color || "") ? d.color : DIV_YELLOW);
+    li.innerHTML = (canEdit ? '<button class="handle" type="button" aria-label="Move divider (drag, or use arrow keys)">' + GRIP + '</button>' : '') +
+      '<span class="div-rule"></span><input class="div-title" maxlength="80" placeholder="' + (canEdit ? "Name this section" : "") + '" aria-label="Divider name"' + (canEdit ? "" : " readonly") + '><span class="div-rule grow"></span>' +
+      (canEdit ? '<button type="button" class="div-color" aria-label="Divider color" aria-haspopup="true"><i></i></button><button type="button" class="div-x" aria-label="Delete divider">' + XICON + '</button>' + gapBtn() : '');
+    var inp = li.querySelector(".div-title"); inp.value = d.title || ""; fitDiv(inp);
+    return li;
+  }
+  function fitDiv(el) { el.style.width = Math.max(12, (el.value || el.placeholder || "").length + 3) + "ch"; }
+  function divSet(id, patch, label) {
+    var d = divFind(id); if (!d) return;
+    Object.assign(d, patch); render();
+    trackPatch("dividers", id, patch, label, function (p) { p.updatedAt = Date.now(); divRef(id).update(p).catch(denied); });
+    divRef(id).update(Object.assign({ updatedAt: Date.now() }, patch)).catch(denied);
+  }
+  function addDividerAfter(li) {
+    var id = li.dataset.id || li.dataset.div, list = groupList(id), i = list.findIndex(function (x) { return x.id === id; });
+    var me = list[i]; if (!me) return;
+    var next = list[i + 1], order = next ? ((me.order || 0) + (next.order || 0)) / 2 : (me.order || 0) + 1000;
+    var ref = col.firestore.collection("dividers").doc(), now = Date.now();
+    var data = { title: "", color: DIV_YELLOW, order: order, assignee: groupOf(me), createdAt: now, updatedAt: now };
+    dividers.push(Object.assign({ id: ref.id, isDiv: true }, data));
+    divFocus = ref.id; render();
+    ref.set(data).catch(denied);
+    trackDoc("add divider", ref, null, data);
+  }
+  function saveDivTitle(el) {
+    var li = el.closest(".divline"); if (!li) return;
+    var id = li.dataset.div, d = divFind(id), v = el.value.trim().slice(0, 80);
+    if (d && v !== (d.title || "")) divSet(id, { title: v }, "rename divider");
+  }
+  function closeDivPal() { if (divPal) { divPal.remove(); divPal = null; } }
+  document.addEventListener("pointerdown", function (e) { if (divPal && !e.target.closest(".div-pal, .div-color")) closeDivPal(); }, true);
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeDivPal(); });
+  [peopleBox, myBox].forEach(function (box) {
+    box.addEventListener("click", function (e) {
+      if (!canEdit) return;
+      var gap = e.target.closest(".gap-add");
+      if (gap) { addDividerAfter(gap.closest(".item, .divline")); return; }
+      var li = e.target.closest(".divline"); if (!li) return;
+      var id = li.dataset.div, d = divFind(id); if (!d) return;
+      if (e.target.closest(".div-x")) {
+        var before = shadowOf("dividers", id) || { title: d.title || "", color: d.color || DIV_YELLOW, order: d.order || 0, assignee: groupOf(d), createdAt: d.createdAt || Date.now(), updatedAt: Date.now() };
+        dividers = dividers.filter(function (x) { return x.id !== id; }); render();
+        divRef(id).delete().catch(denied);
+        trackDoc("delete divider", divRef(id), before, null);
+      } else if (e.target.closest(".div-color")) {
+        var was = divPal && divPal.dataset.div === id; closeDivPal(); if (was) return;
+        var pal = document.createElement("div"); pal.className = "div-pal"; pal.dataset.div = id;
+        pal.innerHTML = DIV_COLORS.map(function (c) { return '<button type="button" style="--sw:' + c + '" data-c="' + c + '" aria-label="Color ' + c + '"' + (c === (d.color || DIV_YELLOW) ? ' class="on"' : '') + '></button>'; }).join("");
+        li.appendChild(pal); divPal = pal;
+      } else if (e.target.closest(".div-pal button")) {
+        var c = e.target.closest(".div-pal button").dataset.c; closeDivPal();
+        if (c !== d.color) divSet(id, { color: c }, "divider color");
+      }
+    });
+    box.addEventListener("input", function (e) { if (e.target.classList.contains("div-title")) fitDiv(e.target); });
+    box.addEventListener("keydown", function (e) {
+      if (e.target.classList.contains("div-title") && (e.key === "Enter" || e.key === "Escape")) { e.preventDefault(); if (e.key === "Escape") { var d0 = divFind(e.target.closest(".divline").dataset.div); e.target.value = (d0 && d0.title) || ""; } else saveDivTitle(e.target); e.target.blur(); }
+      if (e.target.classList.contains("handle") && e.target.closest(".divline") && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+        e.preventDefault(); moveBy(e.target.closest(".divline").dataset.div, e.key === "ArrowUp" ? -1 : 1);
+      }
+    });
+    box.addEventListener("focusout", function (e) { if (e.target.classList.contains("div-title")) saveDivTitle(e.target); });
+  });
   // ---- shift-click handles to pick a run of tasks (computer only), then drag them together ----
   var picked = [], pickAnchor = null;
   function setPicked(ids, anchor) {
@@ -2206,22 +2329,23 @@ body:not([data-tab="finance"]) .fin { display: none; }
   function onDragStart(e) {
     var handle = e.target.closest(".handle"); if (!handle || !canEdit) return;
     e.preventDefault();
-    var li = handle.closest(".item");
-    if (e.shiftKey && e.pointerType === "mouse") { shiftPick(li); return; }
+    var li = handle.closest(".item, .divline"), isDiv = li.classList.contains("divline");
+    if (e.shiftKey && e.pointerType === "mouse" && !isDiv) { shiftPick(li); return; }
+    closeDivPal();
     var items = Array.prototype.slice.call(li.parentElement.children);
     var rects = items.map(function (el) { return el.getBoundingClientRect(); });
     var startIdx = items.indexOf(li);
     if (picked.length > 1 && picked.indexOf(li.dataset.id) >= 0) {
       var idx = items.map(function (el, i) { return picked.indexOf(el.dataset.id) >= 0 ? i : -1; }).filter(function (i) { return i >= 0; });
       var a = idx[0], b = idx[idx.length - 1];
-      dragging = { multi: true, ids: items.slice(a, b + 1).map(function (el) { return el.dataset.id; }), a: a, b: b, li: li, items: items, rects: rects, startIdx: a, target: a, startY: e.clientY, y: e.clientY, sy: window.scrollY, h: rects[b].bottom - rects[a].top };
+      dragging = { multi: true, ids: items.slice(a, b + 1).map(function (el) { return el.dataset.id; }).filter(Boolean), a: a, b: b, li: li, items: items, rects: rects, startIdx: a, target: a, startY: e.clientY, y: e.clientY, sy: window.scrollY, h: rects[b].bottom - rects[a].top };
       items.forEach(function (el, i) { el.classList.add(i >= a && i <= b ? "dragging" : "drag-anim"); });
       document.body.classList.add("is-dragging");
       handle.setPointerCapture(e.pointerId);
       dragScrollTick();
       return;
     }
-    dragging = { id: li.dataset.id, li: li, items: items, rects: rects, startIdx: startIdx, target: startIdx, startY: e.clientY, y: e.clientY, sy: window.scrollY, h: rects[startIdx].height };
+    dragging = { id: li.dataset.id || li.dataset.div, isDiv: isDiv, li: li, items: items, rects: rects, startIdx: startIdx, target: startIdx, startY: e.clientY, y: e.clientY, sy: window.scrollY, h: rects[startIdx].height };
     li.classList.add("dragging");
     items.forEach(function (el) { if (el !== li) el.classList.add("drag-anim"); });
     document.body.classList.add("is-dragging");
@@ -2270,7 +2394,8 @@ body:not([data-tab="finance"]) .fin { display: none; }
     d.items.forEach(function (el) { el.style.transform = ""; el.classList.remove("drag-anim", "dragging"); });
     document.body.classList.remove("is-dragging");
     if (d.multi) { moveMany(d.ids, d.target, d.target !== d.a); return; }
-    if (d.target !== d.startIdx) write(d.id, { order: orderFor(groupList(d.id), d.target, d.id) });
+    if (d.target !== d.startIdx && d.isDiv) divSet(d.id, { order: orderFor(groupList(d.id), d.target, d.id) }, "move divider");
+    else if (d.target !== d.startIdx) write(d.id, { order: orderFor(groupList(d.id), d.target, d.id) });
     else render();
   }
   [openList, peopleBox, myBox].forEach(function (box) {
@@ -5557,6 +5682,7 @@ body:not([data-tab="finance"]) .fin { display: none; }
     canEdit = !!u;   // the database rules have the final say; a refused write shows a message
     setEditMode();
     if (loaded) render();   // your own list moves to the top once we know who you are
+    if (u) startDivs(); else stopDivs();
     if (u) { startMail(); startMusic(); startVlogs(); startCal(); startRoad(); startMeet(); startPhotos(); startFin(); } else { stopMail(); stopMusic(); stopVlogs(); stopCal(); stopRoad(); stopMeet(); stopPhotos(); stopFin(); }
   });
 })();
