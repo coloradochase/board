@@ -1719,6 +1719,171 @@ if (config.runsInWidget) {
 }
 Script.complete();
 </script>
+<script type="text/plain" id="widget-cal-src">
+// Chasyn Calendar + Weather widget, made by the Chasyn Management board.
+// Keep this code to yourself: anyone who has it can see your calendar.
+const KEY = "__KEY__";
+const API = "__API__";
+const BOARD = "https://coloradochase.github.io/board/todo/#calendar";
+// Colors from the board (warm minimal theme), light and dark
+const dyn = (a, b) => Color.dynamic(new Color(a), new Color(b));
+const BG = dyn("#fffdf9", "#261f19");
+const INK = dyn("#2b231d", "#efe6da");
+const MUTED = dyn("#8f8172", "#9a8b7a");
+const LINE = dyn("#ebe2d6", "#3a3027");
+const ACCENT = dyn("#a8673a", "#d8a271");
+// The board's fonts can't load inside iPhone widgets, so these are the closest built-in ones
+const MONO = (n) => new Font("Menlo-Regular", n);
+const BODY = (n) => Font.mediumSystemFont(n);
+const BIG = (n) => new Font("HelveticaNeue-Bold", n);
+const fm = FileManager.local(), dir = fm.documentsDirectory();
+const cacheGet = (name) => { const p = fm.joinPath(dir, name); return fm.fileExists(p) ? JSON.parse(fm.readString(p)) : null; };
+const cacheSet = (name, v) => fm.writeString(fm.joinPath(dir, name), JSON.stringify(v));
+
+async function loadEvents() {
+  try {
+    const r = new Request(API);
+    r.method = "POST"; r.body = JSON.stringify({ action: "widgetCal", key: KEY }); r.timeoutInterval = 25;
+    const d = await r.loadJSON();
+    if (d && d.ok) cacheSet("chasyn-cal.json", d);
+    return d;
+  } catch (e) {
+    return cacheGet("chasyn-cal.json") || { ok: false, error: "Can't reach the board right now." };
+  }
+}
+
+async function loadWeather() {
+  let loc = cacheGet("chasyn-loc.json");
+  try {
+    Location.setAccuracyToThreeKilometers();
+    const p = await Location.current();
+    let city = loc && loc.city;
+    if (!loc || Math.abs(p.latitude - loc.lat) > 0.03 || Math.abs(p.longitude - loc.lon) > 0.03) {
+      try { const g = await Location.reverseGeocode(p.latitude, p.longitude); city = (g[0] && (g[0].locality || g[0].subAdministrativeArea)) || city; } catch (x) {}
+    }
+    loc = { lat: p.latitude, lon: p.longitude, city: city || "" };
+    cacheSet("chasyn-loc.json", loc);
+  } catch (e) {}
+  if (!loc) loc = { lat: 39.5531, lon: -104.9697, city: "Highlands Ranch" };   // until the phone shares its location
+  try {
+    const url = "https://api.open-meteo.com/v1/forecast?latitude=" + loc.lat.toFixed(3) + "&longitude=" + loc.lon.toFixed(3) +
+      "&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&temperature_unit=fahrenheit&timezone=auto&forecast_days=1";
+    const w = await new Request(url).loadJSON();
+    const out = { city: loc.city, temp: Math.round(w.current.temperature_2m), code: w.current.weather_code, day: !!w.current.is_day,
+      hi: Math.round(w.daily.temperature_2m_max[0]), lo: Math.round(w.daily.temperature_2m_min[0]) };
+    cacheSet("chasyn-wx.json", out);
+    return out;
+  } catch (e) {
+    return cacheGet("chasyn-wx.json");
+  }
+}
+
+// weather code (WMO) to words and an iPhone symbol
+function sky(code, day) {
+  const c = +code;
+  if (c === 0) return ["Clear", day ? "sun.max.fill" : "moon.stars.fill"];
+  if (c === 1) return ["Mostly clear", day ? "sun.max.fill" : "moon.stars.fill"];
+  if (c === 2) return ["Partly cloudy", day ? "cloud.sun.fill" : "cloud.moon.fill"];
+  if (c === 3) return ["Cloudy", "cloud.fill"];
+  if (c === 45 || c === 48) return ["Fog", "cloud.fog.fill"];
+  if (c >= 51 && c <= 57) return ["Drizzle", "cloud.drizzle.fill"];
+  if (c >= 61 && c <= 67) return ["Rain", "cloud.rain.fill"];
+  if (c >= 71 && c <= 77) return ["Snow", "cloud.snow.fill"];
+  if (c >= 80 && c <= 82) return ["Showers", "cloud.heavyrain.fill"];
+  if (c === 85 || c === 86) return ["Snow showers", "cloud.snow.fill"];
+  if (c >= 95) return ["Storms", "cloud.bolt.rain.fill"];
+  return ["", "cloud.fill"];
+}
+
+const pad = (n) => String(n).padStart(2, "0");
+const ymd = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+function clock(hhmm, withAmPm) {   // "13:00" to "1" or "1:30 PM"
+  const [h, m] = hhmm.split(":").map(Number), h12 = h % 12 || 12;
+  return h12 + (m ? ":" + pad(m) : "") + (withAmPm ? (h < 12 ? " AM" : " PM") : "");
+}
+function when(e) {
+  if (e.a) return "All day";
+  if (!e.f) return clock(e.s, true);
+  const sameHalf = (+e.s.split(":")[0] < 12) === (+e.f.split(":")[0] < 12);
+  return clock(e.s, !sameHalf) + " – " + clock(e.f, true);
+}
+function onDay(e, day) { return e.a ? e.d <= day && day <= e.e : e.d === day; }
+
+function eventRow(parent, e, size) {
+  const row = parent.addStack(); row.spacing = 7;
+  const bar = row.addStack(); bar.size = new Size(3, 30); bar.cornerRadius = 1.5; bar.backgroundColor = e.c === "life" ? MUTED : ACCENT;
+  const col = row.addStack(); col.layoutVertically(); col.size = new Size(178, 0);
+  const t = col.addText(e.t); t.font = BODY(size); t.textColor = INK; t.lineLimit = 1;
+  col.addSpacer(1);
+  const h = col.addText(when(e).toUpperCase()); h.font = MONO(10); h.textColor = MUTED; h.lineLimit = 1;
+}
+
+function build(cal, wx, family) {
+  const w = new ListWidget();
+  w.backgroundColor = BG; w.url = BOARD; w.setPadding(14, 14, 14, 14);
+  w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
+  const now = new Date(), today = ymd(now), tmw = ymd(new Date(now.getTime() + 864e5));
+  const nowHM = pad(now.getHours()) + ":" + pad(now.getMinutes());
+  const evs = (cal && cal.ok && cal.events) || [];
+  const left = evs.filter((e) => onDay(e, today) && (e.a || (e.f || e.s) > nowHM));
+  const next = evs.filter((e) => onDay(e, tmw));
+  const body = w.addStack();
+
+  // left: date, what's left today, then tomorrow
+  const L = body.addStack(); L.layoutVertically(); if (family !== "small") L.size = new Size(190, 0);
+  const top = L.addStack(); top.bottomAlignContent(); top.spacing = 8;
+  const dn = top.addText(String(now.getDate())); dn.font = BIG(30); dn.textColor = INK;
+  const wd = top.addText(now.toLocaleDateString("en-US", { weekday: "long" }).toUpperCase()); wd.font = MONO(11); wd.textColor = ACCENT;
+  L.addSpacer(8);
+  if (cal && !cal.ok) {
+    const t = L.addText(cal.error || "Something went wrong."); t.font = BODY(12); t.textColor = MUTED;
+  } else {
+    const showToday = left.slice(0, left.length >= 2 || !next.length ? 2 : 1);   // two today, or one today and one tomorrow
+    showToday.forEach((e, i) => { if (i) L.addSpacer(6); eventRow(L, e, 13); });
+    if (!showToday.length) { const t = L.addText("Nothing else today"); t.font = BODY(13); t.textColor = MUTED; }
+    if (showToday.length < 2 && next.length) {
+      L.addSpacer(8);
+      const lab = L.addText("TOMORROW" + (next.length > 1 ? "  +" + (next.length - 1) : "")); lab.font = MONO(9.5); lab.textColor = MUTED;
+      L.addSpacer(3);
+      eventRow(L, next[0], 13);
+    }
+  }
+  L.addSpacer();
+  body.addSpacer();
+
+  // right: weather
+  if (family !== "small") {
+    const line = body.addStack(); line.size = new Size(1, 128); line.backgroundColor = LINE;
+    body.addSpacer(12);
+    const R = body.addStack(); R.layoutVertically(); R.size = new Size(92, 0);
+    if (wx) {
+      const [words, sym] = sky(wx.code, wx.day);
+      const c = R.addText((wx.city || "Weather").toUpperCase()); c.font = MONO(10); c.textColor = ACCENT; c.lineLimit = 1;
+      R.addSpacer(4);
+      const tp = R.addText(wx.temp + "°"); tp.font = BIG(34); tp.textColor = INK;
+      R.addSpacer(6);
+      const s = SFSymbol.named(sym); s.applyFont(Font.systemFont(18));
+      const im = R.addImage(s.image); im.imageSize = new Size(20, 20); im.tintColor = INK;
+      R.addSpacer(4);
+      const wd2 = R.addText(words); wd2.font = BODY(13); wd2.textColor = INK; wd2.lineLimit = 1;
+      R.addSpacer(2);
+      const hl = R.addText("H " + wx.hi + "° · L " + wx.lo + "°"); hl.font = MONO(10); hl.textColor = MUTED; hl.lineLimit = 1;
+    } else {
+      const t = R.addText("No weather yet"); t.font = BODY(12); t.textColor = MUTED;
+    }
+    R.addSpacer();
+  }
+  return w;
+}
+
+const [cal, wx] = await Promise.all([loadEvents(), loadWeather()]);
+if (config.runsInWidget) {
+  Script.setWidget(build(cal, wx, config.widgetFamily || "medium"));
+} else {
+  await build(cal, wx, "medium").presentMedium();
+}
+Script.complete();
+</script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -2633,6 +2798,7 @@ Script.complete();
     if (b.dataset.sub === "calendar") renderCal(); else renderRoad();
   });
   (function () { var t = "todo"; try { t = localStorage.getItem("todo-tab") || "todo"; } catch (e) {} setTab(t); })();
+  var wantCal = location.hash === "#calendar";   // the calendar widget opens the board here; the tab shows once the calendar has loaded
 
   var mailOK = false, musicOK = false, calOK = false, roadOK = false, meetOK = false;
   function updateTabs() {
@@ -4612,20 +4778,23 @@ Script.complete();
       '<li>Open Scriptable, tap <b>+</b>, paste, tap the name at the top and call it <b>To-Do</b>, then tap <b>Done</b>.</li>' +
       '<li>Press and hold an empty spot on your Home Screen, tap <b>Edit</b>, then <b>Add Widget</b>. Pick <b>Scriptable</b>, choose a size and add it.</li>' +
       '<li>Press and hold the new widget, tap <b>Edit Widget</b>, and set Script to <b>To-Do</b>.</li></ol>' +
-      '<button type="button" class="btn wg-copy" disabled>Getting your code…</button>' +
+      '<button type="button" class="btn wg-copy" data-src="widget-src" disabled>Getting your code…</button>' +
+      '<p style="margin:4px 0 8px">Calendar and weather: tap the button below, then do steps 3 to 5 again, naming it <b>Cal + Weather</b> and picking the medium size. Run it once in Scriptable (the play button) and allow your location so the weather is for where you are.</p>' +
+      '<button type="button" class="btn wg-copy" data-src="widget-cal-src" disabled>Getting your code…</button>' +
       '<div class="wg-row"><span class="wg-msg">Keep this code to yourself: anyone with it can see your list.</span><button type="button" class="link-btn wg-close">Close</button></div></div>';
     document.body.appendChild(back);
-    var btn = back.querySelector(".wg-copy"), msg = back.querySelector(".wg-msg"), code = "";
+    var btns = back.querySelectorAll(".wg-copy"), msg = back.querySelector(".wg-msg"), key = "";
     var close = function () { back.remove(); document.removeEventListener("keydown", onKey); };
     var onKey = function (e) { if (e.key === "Escape") close(); };
     document.addEventListener("keydown", onKey);
     back.addEventListener("click", function (e) { if (e.target === back || e.target.closest(".wg-close")) close(); });
     calPost({ action: "widgetKey", name: me }).then(function (r) {
       if (!r || !r.ok) throw new Error((r && r.error) || "Couldn't get your code.");
-      code = $("widget-src").textContent.replace(/^\n/, "").replace("__KEY__", r.key).replace("__API__", CAL_API);
-      btn.disabled = false; btn.textContent = "Copy widget code";
-    }).catch(function (e) { btn.textContent = "Try again later"; msg.textContent = String(e && e.message || e); });
-    btn.addEventListener("click", function () {
+      key = r.key;
+      btns.forEach(function (b) { b.disabled = false; b.textContent = b.dataset.src === "widget-cal-src" ? "Copy calendar + weather code" : "Copy widget code"; });
+    }).catch(function (e) { btns.forEach(function (b) { b.textContent = "Try again later"; }); msg.textContent = String(e && e.message || e); });
+    btns.forEach(function (btn) { btn.addEventListener("click", function () {
+      var code = $(btn.dataset.src).textContent.replace(/^\n/, "").replace("__KEY__", key).replace("__API__", CAL_API);
       var done = function () { btn.textContent = "Copied. Now open Scriptable"; };
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(done, fallback); else fallback();
       function fallback() {
@@ -4634,7 +4803,7 @@ Script.complete();
         try { document.execCommand("copy"); done(); } catch (x) { btn.textContent = "Copy didn't work"; }
         ta.remove();
       }
-    });
+    }); });
   }
   function calRefresh() {   // pull fresh events from Google when the Calendar tab opens
     if (!CAL_API || !user || !calOK || Date.now() - lastRefresh < 60000) return;
@@ -4689,7 +4858,7 @@ Script.complete();
     calUnsub = col.firestore.collection("events").onSnapshot(function (snap) {
       calEvents = snap.docs.map(function (d) { return Object.assign({}, d.data(), { id: d.id }); });
       var first = !calOK;
-      calOK = true; updateTabs(); renderCal();
+      calOK = true; updateTabs(); if (wantCal) { wantCal = false; setTab("calendar"); } renderCal();
       if (first) { if ($("ev-form").hidden) $("cal-add").hidden = !CAL_API; if (document.body.dataset.tab === "calendar") calRefresh(); }
     }, function () { stopCal(); });   // not on the team list: no Calendar tab
   }

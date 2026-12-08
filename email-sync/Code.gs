@@ -260,7 +260,8 @@ function doPost(e) {
       }
       return reply({ ok: true, pay: pay, mail: mail && { found: !!mail.found, summary: mail.summary || '', subject: mail.subject || '', from: mail.from || '', link: mail.link || '', searched: mail.searched || 0 } });
     }
-    if (req.action === 'widget') return reply(widgetData(String(req.key || '')));   // iPhone widget: its own private key, no sign-in
+    if (req.action === 'widget') return reply(widgetData(String(req.key || '')));
+    if (req.action === 'widgetCal') return reply(widgetCal(String(req.key || '')));   // calendar + weather widget, same key   // iPhone widget: its own private key, no sign-in
     var who = teamMember(req.idToken);
     if (!who) return reply({ ok: false, error: 'Sign in with a team account first.' });
     if (req.action === 'widgetKey') return reply(widgetKey(String(who).toLowerCase(), String(req.name || '')));
@@ -326,6 +327,26 @@ function widgetData(key) {
     .map(function (x) { delete x.o; return x; });
   var tc = getDoc('teamColors/' + k.name);
   return { ok: true, name: k.name, color: (tc && tc.color) || '', count: tasks.length, urgent: tasks.filter(function (t) { return t.priority === 'urgent'; }).length, items: items };
+}
+function widgetCal(key) {   // the board's events (CHASYN and Life) from 2 weeks back (for long all-day ones) to a week ahead
+  var k = /^[0-9a-f]{64}$/.test(key) && widgetKeys()[key];
+  if (!k) return { ok: false, error: 'This widget needs a new code. Tap Phone widget on the board.' };
+  var ed = getDoc('config/editors') || {};
+  if ((ed.emails || []).map(function (e) { return String(e).toLowerCase(); }).indexOf(k.email) < 0) return { ok: false, error: 'This account is no longer on the team.' };
+  var day = function (ms) { return Utilities.formatDate(new Date(ms), TZ, 'yyyy-MM-dd'); };
+  var today = day(Date.now()), from = day(Date.now() - 14 * 864e5), to = day(Date.now() + 8 * 864e5);
+  var q = { structuredQuery: { from: [{ collectionId: 'events' }],
+    where: { compositeFilter: { op: 'AND', filters: [
+      { fieldFilter: { field: { fieldPath: 'date' }, op: 'GREATER_THAN_OR_EQUAL', value: { stringValue: from } } },
+      { fieldFilter: { field: { fieldPath: 'date' }, op: 'LESS_THAN_OR_EQUAL', value: { stringValue: to } } }] } },
+    select: { fields: ['title', 'calendar', 'allDay', 'start', 'date', 'endDate', 'time', 'endTime'].map(function (f) { return { fieldPath: f }; }) } } };
+  var evs = (fsFetch(FS + ':runQuery', 'post', q) || []).filter(function (r) { return r.document; }).map(function (r) {
+    var o = {}; Object.keys(r.document.fields || {}).forEach(function (f) { o[f] = fromValue(r.document.fields[f]); }); return o;
+  }).filter(function (e) { return (e.endDate || e.date) >= today; })
+    .sort(function (a, b) { return (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) || (a.allDay ? 0 : 1) - (b.allDay ? 0 : 1) || (a.start || 0) - (b.start || 0); })
+    .slice(0, 40)
+    .map(function (e) { return { t: String(e.title || '').slice(0, 80), c: e.calendar === 'Life' ? 'life' : 'chasyn', a: !!e.allDay, d: e.date, e: e.endDate || e.date, s: e.time || '', f: e.endTime || '' }; });
+  return { ok: true, today: today, events: evs };
 }
 // ---------- Finances: turn a quick note like "paid Ryan $500 today for the vlog edit" into a payment ----------
 function financeMember(idToken) {
