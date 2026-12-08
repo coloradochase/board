@@ -1308,6 +1308,32 @@ body.is-dragging .gap-add, .item.done .gap-add { display: none; }
 .div-pal button { width: 26px; height: 26px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; background: var(--sw); }
 .div-pal button.on { box-shadow: 0 0 0 2px var(--sheet), 0 0 0 4px var(--ink); }
 .divline.dragging { z-index: 5; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+
+/* Meetings search: type a word, get each meeting that has it, click a line to jump right to it. */
+.meet-find { position: relative; }
+.meet-find svg.mf-ic { position: absolute; left: 14px; top: 13px; width: 16px; height: 16px; stroke: var(--muted); stroke-width: 1.8; fill: none; pointer-events: none; }
+.meet-find input { width: 100%; box-sizing: border-box; font: 15px var(--body); color: var(--ink); background: var(--sheet); border: 1px solid var(--line); border-radius: 12px; padding: 10px 40px 10px 40px; outline: none; }
+.meet-find input:focus { border-color: var(--accent); }
+.meet-find input::-webkit-search-cancel-button { display: none; }
+.mf-x { position: absolute; right: 6px; top: 6px; width: 30px; height: 30px; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; padding: 0; }
+.mf-x:hover { background: var(--accent-soft); color: var(--ink); }
+.mf-x svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 1.8; fill: none; }
+.mf-res { margin-top: 8px; background: var(--sheet); border: 1px solid var(--line); border-radius: 12px; max-height: 420px; overflow: auto; }
+.mf-n { padding: 9px 14px; font: 600 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); }
+.mf-meet { border-bottom: 1px solid var(--line); padding: 4px 0 6px; }
+.mf-meet:last-child { border-bottom: 0; }
+.mf-title, .mf-hit { display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--ink); cursor: pointer; font: inherit; }
+.mf-title { padding: 8px 14px 4px; font-weight: 700; font-size: 15px; }
+.mf-title small { font-weight: 500; font-size: 12px; color: var(--muted); margin-left: 8px; }
+.mf-hit { padding: 6px 14px 6px 24px; font-size: 13.5px; line-height: 1.45; color: var(--ink); border-radius: 0; }
+.mf-hit b { display: block; font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 1px; }
+.mf-title:hover, .mf-hit:hover, .mf-title:focus-visible, .mf-hit:focus-visible { background: var(--accent-soft); outline: none; }
+.mf-more { display: block; margin: 2px 0 2px 24px; padding: 3px 0; border: 0; background: none; font: 600 12px var(--body); color: var(--accent); cursor: pointer; }
+.mf-more:hover { text-decoration: underline; }
+.mf-res mark, .meet-card mark.mf-mark { background: #f2c94c; color: #1d1a14; border-radius: 3px; padding: 0 1px; }
+.meet-card mark.mf-mark { animation: mf-flash 1.4s ease-out; }
+@keyframes mf-flash { 0%, 30% { box-shadow: 0 0 0 4px rgba(242, 201, 76, .6); } 100% { box-shadow: 0 0 0 0 rgba(242, 201, 76, 0); } }
+.mf-empty { padding: 14px; font-size: 14px; color: var(--muted); }
 </style>
 </head>
 <body class="readonly">
@@ -1515,6 +1541,7 @@ body.is-dragging .gap-add, .item.done .gap-add { display: none; }
 
   <section class="meet" id="meet" aria-label="Meetings" hidden>
     <div class="meet-top"><h2>Meetings</h2><span></span><button class="meet-rec" id="meet-rec" type="button"><i></i>Record</button><button class="meet-new" id="meet-new" type="button">+ New meeting</button></div>
+    <div class="meet-find" role="search"><svg class="mf-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.8"/><path d="M10.6 10.6L14 14"/></svg><input type="search" id="meet-q" placeholder="Search meetings: summaries and transcripts" aria-label="Search meetings" autocomplete="off"><button type="button" class="mf-x" id="meet-q-x" aria-label="Clear search" hidden></button><div class="mf-res" id="meet-res" hidden></div></div>
     <div class="rec-pick" id="rec-pick" hidden>
       <button type="button" data-mode="tab"><b>A call in a Chrome tab</b><span>Google Meet, Zoom or Teams in the browser. Records both sides plus your mic.</span></button>
       <button type="button" data-mode="mic"><b>Microphone only</b><span>In-person meetings, or a call on speakerphone.</span></button>
@@ -4735,9 +4762,112 @@ body.is-dragging .gap-add, .item.done .gap-add { display: none; }
       if (list.children[i] !== el) list.insertBefore(el, list.children[i] || null);
     });
     Object.keys(meetNodes).forEach(function (id) { if (!seen[id]) { meetNodes[id].remove(); delete meetNodes[id]; } });
+    if ($("meet-q").value.trim().length >= 2 && document.activeElement && !document.activeElement.closest("#meet-res")) { clearTimeout(meetQT); meetQT = setTimeout(mfRender, 300); }
     var busy = ms.filter(function (m) { return meetUp[m.id] || m.status === "processing"; }).length;
     $("tab-meet-n").textContent = busy || "";
   }
+  // ---------- search: summaries, key points, action items and transcripts of every meeting ----------
+  var meetQT = 0, mfAll = {};   // mfAll: meetings whose full list of matches is showing
+  function mfSnip(text, at, len, oneLine) {   // a short piece of text around the match, with the match highlighted
+    var a = Math.max(0, at - 60), b = Math.min(text.length, at + len + 80);
+    var lo = 0, hi = text.length;
+    if (oneLine) { lo = text.lastIndexOf("\n", at) + 1; hi = text.indexOf("\n", at); if (hi < 0) hi = text.length; a = Math.max(a, lo); b = Math.min(b, hi); }
+    var pre = text.slice(a, at), hit = text.slice(at, at + len), post = text.slice(at + len, b);
+    if (oneLine && a === lo) pre = pre.replace(/^\s*\[[^\]]*\]\s*[^:\n]{1,40}:\s*/, "");   // the time and name are already in the label
+    if (a > lo) pre = "…" + pre.replace(/^\S*\s/, ""); if (b < hi) post = post.replace(/\s\S*$/, "") + "…";
+    var sq = function (t) { return esc(t.replace(/\s+/g, " ")); };
+    return sq(pre) + "<mark>" + esc(hit) + "</mark>" + sq(post);
+  }
+  function mfFind(q) {
+    var ql = q.toLowerCase(), out = [];
+    (meetSorted() || []).forEach(function (m) {
+      var hits = [], titleHit = String(m.title || "").toLowerCase().indexOf(ql) >= 0;
+      var look = function (text, where, f, i) {
+        text = String(text || ""); var tl = text.toLowerCase(), at = tl.indexOf(ql), n = 0;
+        while (at >= 0 && n < 50) {
+          var label = where;
+          if (f === "transcript") {   // "[12:34] Becca: words": show the time and who was talking
+            var ls = text.lastIndexOf("\n", at) + 1, line = text.slice(ls, ls + 80), mm = line.match(/^\s*\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s*([^:\n]{1,40}):/);
+            if (mm) { label = "Transcript · " + mm[1] + " · " + mm[2].trim(); if (at - ls < mm[0].length) { at = tl.indexOf(ql, at + q.length); continue; } }   // skip matches in the time and name
+          }
+          hits.push({ f: f, i: i, at: at, label: label, snip: mfSnip(text, at, q.length, f === "transcript") });
+          at = tl.indexOf(ql, at + q.length); n++;
+        }
+      };
+      look(m.summary, "Summary", "summary", 0);
+      (m.keyPoints || []).forEach(function (k, i) { look(k, "Key point", "key", i); });
+      (m.actionItems || []).forEach(function (a, i) { look(a && a.task, "Action item", "act", i); });
+      look(m.transcript, "Transcript", "transcript", 0);
+      if (hits.length || titleHit) out.push({ m: m, hits: hits });
+    });
+    return out;
+  }
+  function mfRender() {
+    var q = $("meet-q").value.trim(), box = $("meet-res");
+    $("meet-q-x").hidden = !$("meet-q").value;
+    if (q.length < 2) { box.hidden = true; box.innerHTML = ""; mfAll = {}; return; }
+    var found = mfFind(q), total = found.reduce(function (n, r) { return n + r.hits.length; }, 0);
+    box.hidden = false;
+    if (!found.length) { box.innerHTML = '<div class="mf-empty">No meetings mention “' + esc(q) + '”.</div>'; return; }
+    box.innerHTML = '<div class="mf-n">' + found.length + (found.length === 1 ? " meeting" : " meetings") + (total ? " · " + total + (total === 1 ? " match" : " matches") : "") + '</div>' +
+      found.map(function (r) {
+        var m = r.m, shown = mfAll[m.id] ? r.hits : r.hits.slice(0, 6);
+        return '<div class="mf-meet"><button type="button" class="mf-title" data-id="' + esc(m.id) + '">' + esc(m.title || "Untitled meeting") + '<small>' + esc(m.date ? fmtDay(m.date) : "") + '</small></button>' +
+          shown.map(function (h) { return '<button type="button" class="mf-hit" data-id="' + esc(m.id) + '" data-f="' + h.f + '" data-i="' + h.i + '" data-at="' + h.at + '"><b>' + esc(h.label) + '</b>' + h.snip + '</button>'; }).join("") +
+          (r.hits.length > shown.length ? '<button type="button" class="mf-more" data-id="' + esc(m.id) + '">Show ' + (r.hits.length - shown.length) + ' more in this meeting</button>' : '') + '</div>';
+      }).join("");
+  }
+  function mfUnmark() {
+    document.querySelectorAll("mark.mf-mark").forEach(function (mk) { var p = mk.parentNode; p.replaceChild(document.createTextNode(mk.textContent), mk); p.normalize(); });
+  }
+  function mfMark(el, at, len) {   // wrap the characters at..at+len of el's text in a highlight
+    var walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), node, pos = 0;
+    while ((node = walk.nextNode())) {
+      var n = node.nodeValue.length;
+      if (at < pos + n) {
+        var start = at - pos, r = document.createRange(), mk = document.createElement("mark");
+        r.setStart(node, start); r.setEnd(node, Math.min(n, start + len));
+        mk.className = "mf-mark"; r.surroundContents(mk); return mk;
+      }
+      pos += n;
+    }
+    return null;
+  }
+  function mfJump(btn) {
+    var id = btn.dataset.id, m = (meets || []).filter(function (x) { return x.id === id; })[0], card = meetNodes[id]; if (!m || !card) return;
+    mfUnmark();
+    meetOpen[id] = true; fillMeet(card, m);
+    var f = btn.dataset.f, at = +btn.dataset.at, len = $("meet-q").value.trim().length, target = null;
+    if (f === "transcript") {
+      var tx = card.querySelector(".meet-tx"); tx.open = true;
+      target = mfMark(card.querySelector(".meet-tx-body"), at, len);
+    } else if (f === "summary") {
+      target = mfMark(card.querySelector(".meet-sum p"), at, len);
+    } else if (f === "key" || f === "act") {
+      var ul = card.querySelector(f === "act" ? ".meet-sum ul.meet-acts" : ".meet-sum ul:not(.meet-acts)");
+      var li = ul && ul.children[+btn.dataset.i];
+      target = li && mfMark(f === "act" ? li.querySelector(".t") : li, at, len);
+    }
+    (target || card).scrollIntoView({ block: "center", behavior: "smooth" });
+    if (!target) card.querySelector(".meet-title").focus({ preventScroll: true });
+  }
+  $("meet-q").addEventListener("input", function () { clearTimeout(meetQT); meetQT = setTimeout(mfRender, 120); });
+  $("meet-q").addEventListener("keydown", function (e) {
+    if (e.key === "Escape") { this.value = ""; mfUnmark(); mfRender(); }
+    if (e.key === "Enter") { e.preventDefault(); var first = $("meet-res").querySelector(".mf-hit, .mf-title"); if (first) mfJump(first); }
+    if (e.key === "ArrowDown") { var f1 = $("meet-res").querySelector("button"); if (f1) { e.preventDefault(); f1.focus(); } }
+  });
+  $("meet-q-x").innerHTML = XICON;
+  $("meet-q-x").addEventListener("click", function () { $("meet-q").value = ""; mfUnmark(); mfRender(); $("meet-q").focus(); });
+  $("meet-res").addEventListener("click", function (e) {
+    var more = e.target.closest(".mf-more"); if (more) { mfAll[more.dataset.id] = 1; mfRender(); return; }
+    var b = e.target.closest(".mf-title, .mf-hit"); if (b) mfJump(b);
+  });
+  $("meet-res").addEventListener("keydown", function (e) {   // arrow keys move through the results
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    var bs = Array.prototype.slice.call(this.querySelectorAll("button")), i = bs.indexOf(document.activeElement); if (i < 0) return;
+    e.preventDefault(); if (e.key === "ArrowUp" && i === 0) $("meet-q").focus(); else if (bs[i + (e.key === "ArrowDown" ? 1 : -1)]) bs[i + (e.key === "ArrowDown" ? 1 : -1)].focus();
+  });
   function newMeeting(fields) {
     var now = new Date(), ref = meetsRef().doc();
     var d = Object.assign({ title: "", date: ymdLocal(now), time: pad(now.getHours()) + ":" + pad(now.getMinutes()), notes: "", createdAt: Date.now(), updatedAt: Date.now() }, fields || {});
