@@ -1629,7 +1629,6 @@ const RED_BG = dyn("#f6dcd7", "#462821");
 // The board's fonts (Familjen Grotesk, IBM Plex) can't load inside iPhone widgets, so these are the closest built-in ones
 const MONO = (n) => new Font("Menlo-Regular", n);
 const BODY = (n) => Font.mediumSystemFont(n);
-const spaced = (t) => t.toUpperCase();   // small caps labels like the board's
 
 async function load() {
   const fm = FileManager.local(), cache = fm.joinPath(fm.documentsDirectory(), "chasyn-todo.json");
@@ -1655,38 +1654,22 @@ function build(d, family) {
   w.backgroundColor = BG; w.url = BOARD;
   w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
   const lock = family.indexOf("accessory") === 0, small = family === "small";
-  if (lock) w.backgroundColor = Color.clear(); else w.setPadding(13, 13, 11, 13);
+  if (lock) w.backgroundColor = Color.clear(); else w.setPadding(12, 12, 10, 12);
   if (!d.ok) {
     const t = w.addText(d.error || "Something went wrong."); t.font = BODY(12); t.textColor = lock ? Color.white() : MUTED;
     return w;
   }
-  const pc = new Color(d.color || TEAM[d.name] || "#d9692b");
 
+  const todos = (d.items || []).filter((it) => it.t !== undefined);
   if (family === "accessoryCircular") {
-    const t = w.addText(String(d.count)); t.font = Font.boldRoundedSystemFont(22); t.centerAlignText();
-    const s = w.addText(d.count === 1 ? "to-do" : "to-dos"); s.font = Font.systemFont(10); s.centerAlignText();
+    const img = w.addImage(SFSymbol.named("checklist").image); img.imageSize = new Size(26, 26); img.centerAlignImage();
     return w;
   }
-  if (family === "accessoryInline") { w.addText(d.count + " to-dos" + (d.urgent ? ", " + d.urgent + " urgent" : "")); return w; }
-  if (lock) {   // Lock Screen rectangle: name, then your top two
-    const h = w.addText(d.name + "'s to-dos"); h.font = Font.boldSystemFont(12);
-    (d.items || []).filter((it) => it.t !== undefined).slice(0, 2).forEach((it) => {
-      const t = w.addText((it.u ? "! " : "") + it.t); t.font = BODY(12); t.lineLimit = 1;
-    });
+  if (family === "accessoryInline") { w.addText(todos.length ? todos[0].t : "All clear"); return w; }
+  if (lock) {   // Lock Screen rectangle: your top three
+    todos.slice(0, 3).forEach((it) => { const t = w.addText((it.u ? "! " : "") + it.t); t.font = BODY(13); t.lineLimit = 1; });
     return w;
   }
-
-  // header: name chip in your color, then the count like "13 TASKS"
-  const head = w.addStack(); head.centerAlignContent();
-  const chip = head.addStack(); chip.backgroundColor = pc; chip.cornerRadius = 6; chip.setPadding(3, 8, 3, 8);
-  const nm = chip.addText(d.name); nm.font = BODY(12); nm.textColor = Color.white(); nm.lineLimit = 1;
-  head.addSpacer();
-  const cnt = head.addText(spaced(d.count + (small ? "" : d.count === 1 ? " task" : " tasks")));
-  cnt.font = MONO(small ? 10 : 9.5); cnt.textColor = MUTED; cnt.lineLimit = 1;
-  if (d.urgent && !small) {
-    const u = head.addText(spaced(" · " + d.urgent + " urgent")); u.font = MONO(9.5); u.textColor = RED; u.lineLimit = 1;
-  }
-  w.addSpacer(8); rule(w.addStack(), LINE, 1); w.addSpacer(4);
 
   const rows = { small: 5, medium: 5, large: 12, extraLarge: 12 }[family] || 5;
   let shown = 0, num = 0;
@@ -1698,23 +1681,23 @@ function build(d, family) {
       const c = new Color(it.c || "#e8b931");
       const row = w.addStack(); row.centerAlignContent(); row.spacing = 6; row.setPadding(4, 2, 3, 2);
       rule(row, c, 2, 12);
-      const t = row.addText(it.d); t.font = Font.boldSystemFont(small ? 11.5 : 12.5); t.textColor = c; t.lineLimit = 1;
+      const t = row.addText(it.d); t.font = Font.boldSystemFont(small ? 13 : 14.5); t.textColor = c; t.lineLimit = 1;
       if (!small) rule(row, c, 1.5);
       shown++;
       continue;
     }
     num++;
     const row = w.addStack(); row.centerAlignContent(); row.spacing = small ? 7 : 8; row.cornerRadius = 6;
-    if (it.u) { row.backgroundColor = RED_BG; row.setPadding(0, 0, 0, 6); rule(row, RED, 0, 3).size = new Size(3, 22); }
+    if (it.u) { row.backgroundColor = RED_BG; row.setPadding(0, 0, 0, 6); rule(row, RED, 0, 3).size = new Size(3, 26); }
     else row.setPadding(0, 3, 0, 6);
-    if (!small) { const n = row.addText(String(num).padStart(2, "0")); n.font = MONO(10); n.textColor = it.u ? RED : MUTED; }
-    const box = row.addStack(); box.size = new Size(13, 13); box.cornerRadius = 3.5; box.borderWidth = 1.3; box.borderColor = it.u ? RED : MUTED;
+    if (!small) { const n = row.addText(String(num).padStart(2, "0")); n.font = MONO(11.5); n.textColor = it.u ? RED : MUTED; }
+    const box = row.addStack(); box.size = new Size(15, 15); box.cornerRadius = 4; box.borderWidth = 1.4; box.borderColor = it.u ? RED : MUTED;
     const tx = row.addStack(); tx.setPadding(4, 0, 4, 0);
-    const t = tx.addText(it.t); t.font = BODY(small ? 12 : 13); t.textColor = INK; t.lineLimit = 1;
+    const t = tx.addText(it.t); t.font = BODY(small ? 14 : 15.5); t.textColor = INK; t.lineLimit = 1;
     row.addSpacer();
     w.addSpacer(2); shown++;
   }
-  if (!d.count) { const t = w.addText("All clear. Nothing on your list."); t.font = BODY(13); t.textColor = MUTED; }
+  if (!d.count) { const t = w.addText("All clear. Nothing on your list."); t.font = BODY(15); t.textColor = MUTED; }
   w.addSpacer();
   if (d.old) { const t = w.addText("Offline, showing the last list"); t.font = MONO(8.5); t.textColor = MUTED; }
   return w;
