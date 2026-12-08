@@ -1334,6 +1334,19 @@ body.is-dragging .gap-add, .item.done .gap-add { display: none; }
 .meet-card mark.mf-mark { animation: mf-flash 1.4s ease-out; }
 @keyframes mf-flash { 0%, 30% { box-shadow: 0 0 0 4px rgba(242, 201, 76, .6); } 100% { box-shadow: 0 0 0 0 rgba(242, 201, 76, 0); } }
 .mf-empty { padding: 14px; font-size: 14px; color: var(--muted); }
+
+/* Phone widget: a pop-up that copies the Scriptable widget code with your private key in it. */
+.wg-back { position: fixed; inset: 0; background: rgba(20, 16, 12, .45); z-index: 200; display: grid; place-items: center; padding: 16px; }
+.wg-pop { background: var(--sheet); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; max-width: 440px; width: 100%; max-height: 90vh; overflow: auto; padding: 20px 22px; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+.wg-pop h3 { margin: 0 0 4px; font-size: 18px; }
+.wg-pop a { color: var(--accent); }
+.wg-pop p { margin: 0 0 12px; font-size: 14px; color: var(--muted); line-height: 1.45; }
+.wg-pop ol { list-style: decimal; margin: 0 0 14px; padding-left: 20px; font-size: 14.5px; line-height: 1.5; }
+.wg-pop ol li { margin-bottom: 6px; }
+.wg-copy { width: 100%; font-size: 15px; padding: 12px; border-radius: 12px; margin: 2px 0 14px; }
+.wg-copy:disabled { opacity: .55; cursor: default; }
+.wg-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.wg-msg { font-size: 13px; color: var(--muted); }
 </style>
 </head>
 <body class="readonly">
@@ -1598,6 +1611,99 @@ body.is-dragging .gap-add, .item.done .gap-add { display: none; }
   <div class="hist-toast" id="hist-toast" role="status" aria-live="polite" hidden></div>
 </div>
 
+<script type="text/plain" id="widget-src">
+// Chasyn To-Do widget, made by the Chasyn Management board.
+// Keep this code to yourself: anyone who has it can see your to-do list.
+const KEY = "__KEY__";
+const API = "__API__";
+const BOARD = "https://coloradochase.github.io/board/todo/";
+const TEAM = { Chase: "#d9692b", Becca: "#b84f92", Sam: "#2f80c9", Carson: "#2e9a68", Ryan: "#7b5bd6" };
+const BG = Color.dynamic(new Color("#fbf8f3"), new Color("#1c1915"));
+const INK = Color.dynamic(new Color("#2a241d"), new Color("#f1ebe2"));
+const MUTED = Color.dynamic(new Color("#8b8177"), new Color("#9d958b"));
+const RED = Color.dynamic(new Color("#b3322a"), new Color("#f07b6b"));
+
+async function load() {
+  const fm = FileManager.local(), cache = fm.joinPath(fm.documentsDirectory(), "chasyn-todo.json");
+  try {
+    const r = new Request(API);
+    r.method = "POST"; r.body = JSON.stringify({ action: "widget", key: KEY }); r.timeoutInterval = 25;
+    const d = await r.loadJSON();
+    if (d && d.ok) { d.at = Date.now(); fm.writeString(cache, JSON.stringify(d)); }
+    return d;
+  } catch (e) {
+    if (fm.fileExists(cache)) { const d = JSON.parse(fm.readString(cache)); d.old = true; return d; }
+    return { ok: false, error: "Can't reach the board right now." };
+  }
+}
+
+function build(d, family) {
+  const w = new ListWidget();
+  w.backgroundColor = BG; w.url = BOARD;
+  w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
+  const lock = family.indexOf("accessory") === 0;
+  if (lock) w.backgroundColor = Color.clear();
+  if (!d.ok) {
+    const t = w.addText(d.error || "Something went wrong."); t.font = Font.systemFont(12); t.textColor = lock ? Color.white() : MUTED;
+    return w;
+  }
+  const pc = new Color(d.color || TEAM[d.name] || "#d9692b");
+  const rows = { small: 5, medium: 6, large: 15, extraLarge: 15, accessoryRectangular: 2, accessoryInline: 0, accessoryCircular: 0 }[family] || 5;
+  const size = family === "small" ? 12 : 13;
+
+  if (family === "accessoryCircular") {
+    const t = w.addText(String(d.count)); t.font = Font.boldRoundedSystemFont(22); t.centerAlignText();
+    const s = w.addText(d.count === 1 ? "to-do" : "to-dos"); s.font = Font.systemFont(10); s.centerAlignText();
+    return w;
+  }
+  if (family === "accessoryInline") {
+    w.addText(d.count + " to-dos" + (d.urgent ? ", " + d.urgent + " urgent" : ""));
+    return w;
+  }
+
+  const head = w.addStack(); head.centerAlignContent();
+  const nm = head.addText(lock ? d.name + "'s to-dos" : d.name);
+  nm.font = Font.boldSystemFont(lock ? 12 : size + 2); nm.textColor = lock ? Color.white() : pc; nm.lineLimit = 1;
+  if (!lock) {
+    head.addSpacer();
+    const n = head.addText(d.count + (family === "small" ? "" : d.count === 1 ? " to-do" : " to-dos") + (d.urgent ? (family === "small" ? " · " : ", ") + d.urgent + " urgent" : ""));
+    n.font = Font.mediumSystemFont(size - 2); n.textColor = d.urgent ? RED : MUTED; n.lineLimit = 1;
+    w.addSpacer(6);
+  }
+
+  let shown = 0;
+  const items = d.items || [];
+  for (let i = 0; i < items.length && shown < rows; i++) {
+    const it = items[i];
+    if (it.d !== undefined) {   // a divider: colored label
+      if (lock || !it.d || shown >= rows - 1) continue;
+      const row = w.addStack(); row.centerAlignContent(); row.spacing = 5;
+      const bar = row.addStack(); bar.size = new Size(10, 2); bar.backgroundColor = new Color(it.c); bar.cornerRadius = 1;
+      const t = row.addText(it.d.toUpperCase()); t.font = Font.semiboldSystemFont(size - 3); t.textColor = new Color(it.c); t.lineLimit = 1;
+      w.addSpacer(3); shown++;
+      continue;
+    }
+    const row = w.addStack(); row.spacing = 5; row.topAlignContent();
+    const dot = row.addText(it.u ? "●" : "○"); dot.font = Font.systemFont(size - 2);
+    dot.textColor = lock ? Color.white() : it.u ? RED : MUTED;
+    const t = row.addText(it.t); t.font = it.u ? Font.semiboldSystemFont(size) : Font.systemFont(size);
+    t.textColor = lock ? Color.white() : it.u ? RED : INK; t.lineLimit = 1;
+    w.addSpacer(3); shown++;
+  }
+  if (!d.count) { const t = w.addText("All clear. Nothing on your list."); t.font = Font.systemFont(size); t.textColor = lock ? Color.white() : MUTED; }
+  w.addSpacer();
+  if (d.old && !lock) { const t = w.addText("Offline, showing the last list"); t.font = Font.systemFont(9); t.textColor = MUTED; }
+  return w;
+}
+
+const data = await load();
+if (config.runsInWidget) {
+  Script.setWidget(build(data, config.widgetFamily || "medium"));
+} else {
+  await build(data, "medium").presentMedium();
+}
+Script.complete();
+</script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -1891,6 +1997,11 @@ body.is-dragging .gap-add, .item.done .gap-add { display: none; }
       who.appendChild(span);
       var out = document.createElement("button"); out.className = "link-btn"; out.type = "button"; out.textContent = "Sign out";
       out.addEventListener("click", function () { auth.signOut(); });
+      if (meName && CAL_API) {   // iPhone widget for your own to-do list
+        var wgb = document.createElement("button"); wgb.className = "link-btn"; wgb.type = "button"; wgb.textContent = "Phone widget";
+        wgb.addEventListener("click", openWidgetPop);
+        who.appendChild(wgb);
+      }
       who.appendChild(out);
     } else who.hidden = true;
     render();
@@ -4474,6 +4585,41 @@ body.is-dragging .gap-add, .item.done .gap-add { display: none; }
       body.idToken = tok;
       return fetch(CAL_API, { method: "POST", body: JSON.stringify(body) });   // plain text body: no CORS preflight
     }).then(function (r) { return r.json(); });
+  }
+  // ---------- iPhone widget: get your private key from the script, then copy the Scriptable code with it filled in ----------
+  function openWidgetPop() {
+    var me = whoAmI(); if (!me || !user) return;
+    var back = document.createElement("div"); back.className = "wg-back";
+    back.innerHTML = '<div class="wg-pop" role="dialog" aria-modal="true" aria-label="Phone widget">' +
+      '<h3>To-do widget for your iPhone</h3><p>Shows ' + esc(me) + '\'s open to-dos on your Home Screen or Lock Screen and updates on its own. Do these steps on your iPhone.</p>' +
+      '<ol><li>Get the free <a href="https://apps.apple.com/app/scriptable/id1405459188" target="_blank" rel="noopener">Scriptable</a> app.</li>' +
+      '<li>Tap <b>Copy widget code</b> below.</li>' +
+      '<li>Open Scriptable, tap <b>+</b>, paste, tap the name at the top and call it <b>To-Do</b>, then tap <b>Done</b>.</li>' +
+      '<li>Press and hold an empty spot on your Home Screen, tap <b>Edit</b>, then <b>Add Widget</b>. Pick <b>Scriptable</b>, choose a size and add it.</li>' +
+      '<li>Press and hold the new widget, tap <b>Edit Widget</b>, and set Script to <b>To-Do</b>.</li></ol>' +
+      '<button type="button" class="btn wg-copy" disabled>Getting your code…</button>' +
+      '<div class="wg-row"><span class="wg-msg">Keep this code to yourself: anyone with it can see your list.</span><button type="button" class="link-btn wg-close">Close</button></div></div>';
+    document.body.appendChild(back);
+    var btn = back.querySelector(".wg-copy"), msg = back.querySelector(".wg-msg"), code = "";
+    var close = function () { back.remove(); document.removeEventListener("keydown", onKey); };
+    var onKey = function (e) { if (e.key === "Escape") close(); };
+    document.addEventListener("keydown", onKey);
+    back.addEventListener("click", function (e) { if (e.target === back || e.target.closest(".wg-close")) close(); });
+    calPost({ action: "widgetKey", name: me }).then(function (r) {
+      if (!r || !r.ok) throw new Error((r && r.error) || "Couldn't get your code.");
+      code = $("widget-src").textContent.replace(/^\n/, "").replace("__KEY__", r.key).replace("__API__", CAL_API);
+      btn.disabled = false; btn.textContent = "Copy widget code";
+    }).catch(function (e) { btn.textContent = "Try again later"; msg.textContent = String(e && e.message || e); });
+    btn.addEventListener("click", function () {
+      var done = function () { btn.textContent = "Copied. Now open Scriptable"; };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(done, fallback); else fallback();
+      function fallback() {
+        var ta = document.createElement("textarea"); ta.value = code; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+        document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, code.length);
+        try { document.execCommand("copy"); done(); } catch (x) { btn.textContent = "Copy didn't work"; }
+        ta.remove();
+      }
+    });
   }
   function calRefresh() {   // pull fresh events from Google when the Calendar tab opens
     if (!CAL_API || !user || !calOK || Date.now() - lastRefresh < 60000) return;

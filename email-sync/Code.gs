@@ -260,8 +260,10 @@ function doPost(e) {
       }
       return reply({ ok: true, pay: pay, mail: mail && { found: !!mail.found, summary: mail.summary || '', subject: mail.subject || '', from: mail.from || '', link: mail.link || '', searched: mail.searched || 0 } });
     }
+    if (req.action === 'widget') return reply(widgetData(String(req.key || '')));   // iPhone widget: its own private key, no sign-in
     var who = teamMember(req.idToken);
     if (!who) return reply({ ok: false, error: 'Sign in with a team account first.' });
+    if (req.action === 'widgetKey') return reply(widgetKey(String(who).toLowerCase(), String(req.name || '')));
     if (req.action === 'add') {
       var id = addEvent(req.event || {}, who);
       syncCalendar();
@@ -284,6 +286,46 @@ function doPost(e) {
   } catch (err) {
     return reply({ ok: false, error: String(err && err.message || err).slice(0, 200) });
   }
+}
+// ---------- iPhone widget (Scriptable app): each person gets a private key that reads only their open to-dos ----------
+var WIDGET_PEOPLE = ['Chase', 'Becca', 'Sam', 'Carson', 'Ryan'];
+function widgetKeys() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('WIDGET_KEYS') || '{}'); } catch (x) { return {}; }
+}
+function widgetKey(email, name) {   // the same person asking again gets the same key back
+  if (WIDGET_PEOPLE.indexOf(name) < 0 || email.indexOf('@') < 0) return { ok: false, error: 'Your name is not on the team list.' };
+  var lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    var keys = widgetKeys(), found = '';
+    Object.keys(keys).forEach(function (k) { if (keys[k].email === email && keys[k].name === name) found = k; });
+    if (!found) {
+      found = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+      keys[found] = { email: email, name: name };
+      PropertiesService.getScriptProperties().setProperty('WIDGET_KEYS', JSON.stringify(keys));
+    }
+    return { ok: true, key: found };
+  } finally { lock.releaseLock(); }
+}
+function widgetData(key) {
+  var k = /^[0-9a-f]{64}$/.test(key) && widgetKeys()[key];
+  if (!k) return { ok: false, error: 'This widget needs a new code. Tap Phone widget on the board.' };
+  var ed = getDoc('config/editors') || {};
+  if ((ed.emails || []).map(function (e) { return String(e).toLowerCase(); }).indexOf(k.email) < 0) return { ok: false, error: 'This account is no longer on the team.' };
+  var mineOf = function (d) { return WIDGET_PEOPLE.indexOf(d.assignee) >= 0 ? d.assignee : 'Chase'; };   // same rule as the board: unassigned is Chase's
+  var list = function (coll, fields) {
+    var q = { structuredQuery: { from: [{ collectionId: coll }], select: { fields: fields.map(function (f) { return { fieldPath: f }; }) } } };
+    return (fsFetch(FS + ':runQuery', 'post', q) || []).filter(function (r) { return r.document; }).map(function (r) {
+      var o = {}; Object.keys(r.document.fields || {}).forEach(function (f) { o[f] = fromValue(r.document.fields[f]); }); return o;
+    });
+  };
+  var tasks = list('tasks', ['title', 'assignee', 'done', 'priority', 'order']).filter(function (t) { return !t.done && mineOf(t) === k.name; });
+  var divs = list('dividers', ['title', 'color', 'assignee', 'order']).filter(function (d) { return mineOf(d) === k.name; });
+  var items = tasks.map(function (t) { return { o: +t.order || 0, t: String(t.title || '').slice(0, 120), u: t.priority === 'urgent' }; })
+    .concat(divs.map(function (d) { return { o: +d.order || 0, d: String(d.title || '').slice(0, 60), c: d.color || '#e8b931' }; }))
+    .sort(function (a, b) { return a.o - b.o; })
+    .map(function (x) { delete x.o; return x; });
+  var tc = getDoc('teamColors/' + k.name);
+  return { ok: true, name: k.name, color: (tc && tc.color) || '', count: tasks.length, urgent: tasks.filter(function (t) { return t.priority === 'urgent'; }).length, items: items };
 }
 // ---------- Finances: turn a quick note like "paid Ryan $500 today for the vlog edit" into a payment ----------
 function financeMember(idToken) {
