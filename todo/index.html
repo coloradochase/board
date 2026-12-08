@@ -1667,7 +1667,15 @@ function build(d, family) {
   }
   if (family === "accessoryInline") { w.addText(todos.length ? todos[0].t : "All clear"); return w; }
   if (lock) {   // Lock Screen rectangle: your top three
-    todos.slice(0, 3).forEach((it) => { const t = w.addText((it.u ? "! " : "") + it.t); t.font = BODY(13); t.lineLimit = 1; });
+    // a small box like the board's check box; urgent ones bold and full white, the rest a little dimmer
+    todos.slice(0, 3).forEach((it, i) => {
+      if (i) w.addSpacer(1);
+      const row = w.addStack(); row.centerAlignContent(); row.spacing = 6;
+      const sym = SFSymbol.named("square"); sym.applyFont(Font.systemFont(12));
+      const im = row.addImage(sym.image); im.imageSize = new Size(12, 12); im.tintColor = Color.white(); im.imageOpacity = it.u ? 1 : 0.65;
+      const t = row.addText(it.t); t.font = it.u ? Font.boldSystemFont(13) : Font.systemFont(13);
+      t.textColor = Color.white(); t.textOpacity = it.u ? 1 : 0.65; t.lineLimit = 1;
+    });
     return w;
   }
 
