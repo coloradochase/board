@@ -1617,8 +1617,6 @@ body.is-dragging .gap-add, .item.done .gap-add { display: none; }
 const KEY = "__KEY__";
 const API = "__API__";
 const BOARD = "https://coloradochase.github.io/board/todo/";
-// Page: leave the widget's Parameter empty for to-dos 1 to 5, type 2 for the next ones, 3 for the ones after that
-const PAGE = Math.max(1, parseInt((typeof args !== "undefined" && args.widgetParameter) || "1", 10) || 1);
 const TEAM = { Chase: "#d9692b", Becca: "#b84f92", Sam: "#2f80c9", Carson: "#2e9a68", Ryan: "#7b5bd6" };
 // Colors from the board (warm minimal theme), light and dark
 const dyn = (a, b) => Color.dynamic(new Color(a), new Color(b));
@@ -1674,41 +1672,31 @@ function build(d, family) {
   }
 
   const rows = { small: 5, medium: 5, large: 12, extraLarge: 12 }[family] || 5;
-  // number the to-dos like the board, keep dividers that have a to-do after them, then split into pages
-  const items = d.items || [], lines = [];
-  let num = 0;
-  items.forEach((it, i) => {
-    if (it.d !== undefined) { if (it.d && items.slice(i + 1).some((x) => x.t !== undefined)) lines.push(it); }
-    else lines.push(Object.assign({ n: ++num }, it));
-  });
-  const pages = [];
-  let cur = [];
-  lines.forEach((l) => {   // a divider never sits alone at the bottom of a page
-    if (cur.length >= rows || (l.d !== undefined && cur.length >= rows - 1)) { pages.push(cur); cur = []; }
-    cur.push(l);
-  });
-  if (cur.length) pages.push(cur);
-  const page = pages[PAGE - 1] || [];
-  page.forEach((it) => {
+  let shown = 0, num = 0;
+  const items = d.items || [];
+  for (let i = 0; i < items.length && shown < rows; i++) {
+    const it = items[i];
     if (it.d !== undefined) {   // divider: short colored line, bold colored name, then a long line
+      if (!it.d || shown >= rows - 1 || !items.slice(i + 1).some((x) => x.t !== undefined)) continue;
       const c = new Color(it.c || "#e8b931");
       const row = w.addStack(); row.centerAlignContent(); row.spacing = 6; row.setPadding(4, 2, 3, 2);
       rule(row, c, 2, 12);
       const t = row.addText(it.d); t.font = Font.boldSystemFont(small ? 13 : 14.5); t.textColor = c; t.lineLimit = 1;
       if (!small) rule(row, c, 1.5);
-      return;
+      shown++;
+      continue;
     }
+    num++;
     const row = w.addStack(); row.centerAlignContent(); row.spacing = small ? 7 : 8; row.cornerRadius = 6;
     if (it.u) { row.backgroundColor = RED_BG; row.setPadding(0, 0, 0, 6); rule(row, RED, 0, 3).size = new Size(3, 26); }
     else row.setPadding(0, 3, 0, 6);
-    if (!small) { const n = row.addText(String(it.n).padStart(2, "0")); n.font = MONO(11.5); n.textColor = it.u ? RED : MUTED; }
+    if (!small) { const n = row.addText(String(num).padStart(2, "0")); n.font = MONO(11.5); n.textColor = it.u ? RED : MUTED; }
     const box = row.addStack(); box.size = new Size(15, 15); box.cornerRadius = 4; box.borderWidth = 1.4; box.borderColor = it.u ? RED : MUTED;
     const tx = row.addStack(); tx.setPadding(4, 0, 4, 0);
     const t = tx.addText(it.t); t.font = BODY(small ? 14 : 15.5); t.textColor = INK; t.lineLimit = 1;
     row.addSpacer();
-    w.addSpacer(2);
-  });
-  if (d.count && !page.length) { const t = w.addText("That's the whole list."); t.font = BODY(15); t.textColor = MUTED; }
+    w.addSpacer(2); shown++;
+  }
   if (!d.count) { const t = w.addText("All clear. Nothing on your list."); t.font = BODY(15); t.textColor = MUTED; }
   w.addSpacer();
   if (d.old) { const t = w.addText("Offline, showing the last list"); t.font = MONO(8.5); t.textColor = MUTED; }
@@ -4615,8 +4603,7 @@ Script.complete();
       '<li>Tap <b>Copy widget code</b> below.</li>' +
       '<li>Open Scriptable, tap <b>+</b>, paste, tap the name at the top and call it <b>To-Do</b>, then tap <b>Done</b>.</li>' +
       '<li>Press and hold an empty spot on your Home Screen, tap <b>Edit</b>, then <b>Add Widget</b>. Pick <b>Scriptable</b>, choose a size and add it.</li>' +
-      '<li>Press and hold the new widget, tap <b>Edit Widget</b>, and set Script to <b>To-Do</b>.</li>' +
-      '<li>Want to see more? Widgets can\'t scroll, so add a second To-Do widget, set its <b>Parameter</b> to <b>2</b> (and a third one to <b>3</b>), then drag them on top of the first to make a stack. Swipe up on the stack to flip through your list.</li></ol>' +
+      '<li>Press and hold the new widget, tap <b>Edit Widget</b>, and set Script to <b>To-Do</b>.</li></ol>' +
       '<button type="button" class="btn wg-copy" disabled>Getting your code…</button>' +
       '<div class="wg-row"><span class="wg-msg">Keep this code to yourself: anyone with it can see your list.</span><button type="button" class="link-btn wg-close">Close</button></div></div>';
     document.body.appendChild(back);
