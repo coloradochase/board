@@ -1282,10 +1282,10 @@ body:not([data-tab="finance"]) .fin { display: none; }
 @media (max-width: 700px) { .tabs { gap: 2px; } .tabs button { flex: 1 0 auto; padding: 10px 13px 11px; } }
 
 /* To-do dividers: hover the line between two tasks for a yellow +, then name the divider and pick its color. */
-.gap-add { position: absolute; left: 0; right: 0; bottom: -7px; height: 14px; z-index: 4; border: 0; padding: 0; background: none; cursor: pointer; opacity: 0; transition: opacity .12s ease; }
+.gap-add { position: absolute; left: 0; right: 0; bottom: -7px; height: 14px; z-index: 4; border: 0; padding: 0; background: none; cursor: default; opacity: 0; transition: opacity .12s ease; }
 .gap-add::before { content: ""; position: absolute; left: 30px; right: 12px; top: 6px; border-top: 2px dashed #e8b931; }
 .gap-add span { position: absolute; left: 8px; top: -4px; width: 22px; height: 22px; border-radius: 50%; background: #e8b931; color: #1d1a14; font: 700 16px/22px var(--body); text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
-.gap-add:hover, .gap-add:focus-visible { opacity: 1; outline: none; }
+.gap-add.show, .gap-add:focus-visible { opacity: 1; outline: none; cursor: pointer; }   /* .show comes after holding the mouse still on the line (see GAP_HOLD) */
 body.is-dragging .gap-add, .item.done .gap-add { display: none; }
 @media (hover: none) { .gap-add { display: none; } }
 .divline { --dc: #e8b931; position: relative; display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 6px; border-bottom: 1px solid var(--line); background: var(--sheet); }
@@ -2273,6 +2273,18 @@ body.is-dragging .gap-add, .item.done .gap-add { display: none; }
     var id = li.dataset.div, d = divFind(id), v = el.value.trim().slice(0, 80);
     if (d && v !== (d.title || "")) divSet(id, { title: v }, "rename divider");
   }
+  // The + shows only after the mouse rests on the line for a moment, so it stays hidden while scrolling past.
+  var GAP_HOLD = 800, gapTimer = 0;
+  [peopleBox, myBox].forEach(function (box) {
+    box.addEventListener("mouseover", function (e) {
+      var g = e.target.closest(".gap-add"); if (!g || g.classList.contains("show")) return;
+      clearTimeout(gapTimer); gapTimer = setTimeout(function () { if (g.matches(":hover")) g.classList.add("show"); }, GAP_HOLD);
+    });
+    box.addEventListener("mouseout", function (e) {
+      var g = e.target.closest(".gap-add"); if (!g || g.contains(e.relatedTarget)) return;
+      clearTimeout(gapTimer); g.classList.remove("show");
+    });
+  });
   function closeDivPal() { if (divPal) { divPal.remove(); divPal = null; } }
   document.addEventListener("pointerdown", function (e) { if (divPal && !e.target.closest(".div-pal, .div-color")) closeDivPal(); }, true);
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeDivPal(); });
@@ -2280,7 +2292,7 @@ body.is-dragging .gap-add, .item.done .gap-add { display: none; }
     box.addEventListener("click", function (e) {
       if (!canEdit) return;
       var gap = e.target.closest(".gap-add");
-      if (gap) { addDividerAfter(gap.closest(".item, .divline")); return; }
+      if (gap) { if (gap.classList.contains("show") || e.detail === 0) addDividerAfter(gap.closest(".item, .divline")); return; }   // only once the + is showing (or from the keyboard)
       var li = e.target.closest(".divline"); if (!li) return;
       var id = li.dataset.div, d = divFind(id); if (!d) return;
       if (e.target.closest(".div-x")) {
