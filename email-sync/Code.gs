@@ -206,6 +206,23 @@ function testGemini() {
 
 // ---------- Calendar ----------
 // Copies CHASYN + your main calendar ("Life") into Firestore "events", writing only what changed.
+// The color Google Calendar shows for an event: its own color if it has one, otherwise its calendar's.
+// Apps Script hands back Google's older color codes, so they're turned into the colors the Calendar app shows today.
+var EVENT_COLORS = { '1': '#7986cb', '2': '#33b679', '3': '#8e24aa', '4': '#e67c73', '5': '#f6bf26', '6': '#f4511e',
+  '7': '#039be5', '8': '#616161', '9': '#3f51b5', '10': '#0b8043', '11': '#d50000' };
+var CAL_COLORS = { '#ac725e': '#795548', '#d06b64': '#e67c73', '#f83a22': '#d50000', '#fa573c': '#f4511e', '#ff7537': '#ef6c00',
+  '#ffad46': '#f09300', '#42d692': '#009688', '#16a765': '#0b8043', '#7bd148': '#7cb342', '#b3dc6c': '#c0ca33', '#fbe983': '#e4c441',
+  '#fad165': '#f6bf26', '#92e1c0': '#33b679', '#9fe1e7': '#039be5', '#9fc6e7': '#4285f4', '#4986e7': '#3f51b5', '#9a9cff': '#7986cb',
+  '#b99aff': '#b39ddb', '#c2c2c2': '#616161', '#cabdbf': '#a79b8e', '#cca6ac': '#ad1457', '#f691b2': '#d81b60', '#cd74e6': '#8e24aa',
+  '#a47ae2': '#9e69af' };
+function eventColor(ev, cal) {
+  try {
+    var own = String(ev.getColor() || '');
+    if (EVENT_COLORS[own]) return EVENT_COLORS[own];
+    var c = String(cal.getColor() || '').toLowerCase();
+    return CAL_COLORS[c] || (/^#[0-9a-f]{6}$/.test(c) ? c : '');
+  } catch (x) { return ''; }
+}
 function syncCalendar() {
   var props = PropertiesService.getScriptProperties();
   var from = new Date(Date.now() - CAL_PAST_DAYS * 864e5), to = new Date(Date.now() + CAL_FUTURE_DAYS * 864e5);
@@ -223,7 +240,8 @@ function syncCalendar() {
         date: all ? Utilities.formatDate(s, pair[0].getTimeZone(), 'yyyy-MM-dd') : fmt(s, 'yyyy-MM-dd'),
         endDate: all ? Utilities.formatDate(new Date(e.getTime() - 1000), pair[0].getTimeZone(), 'yyyy-MM-dd') : fmt(e, 'yyyy-MM-dd'),
         time: all ? '' : fmt(s, 'HH:mm'), endTime: all ? '' : fmt(e, 'HH:mm'),
-        location: (ev.getLocation() || '').slice(0, 120)
+        location: (ev.getLocation() || '').slice(0, 120),
+        color: eventColor(ev, pair[0])
       };
       docs[id] = doc; next[id] = hex(JSON.stringify(doc)).slice(0, 8);
     });
@@ -339,13 +357,13 @@ function widgetCal(key) {   // the board's events (CHASYN and Life) from 2 weeks
     where: { compositeFilter: { op: 'AND', filters: [
       { fieldFilter: { field: { fieldPath: 'date' }, op: 'GREATER_THAN_OR_EQUAL', value: { stringValue: from } } },
       { fieldFilter: { field: { fieldPath: 'date' }, op: 'LESS_THAN_OR_EQUAL', value: { stringValue: to } } }] } },
-    select: { fields: ['title', 'calendar', 'allDay', 'start', 'date', 'endDate', 'time', 'endTime'].map(function (f) { return { fieldPath: f }; }) } } };
+    select: { fields: ['title', 'calendar', 'allDay', 'start', 'date', 'endDate', 'time', 'endTime', 'color'].map(function (f) { return { fieldPath: f }; }) } } };
   var evs = (fsFetch(FS + ':runQuery', 'post', q) || []).filter(function (r) { return r.document; }).map(function (r) {
     var o = {}; Object.keys(r.document.fields || {}).forEach(function (f) { o[f] = fromValue(r.document.fields[f]); }); return o;
   }).filter(function (e) { return (e.endDate || e.date) >= today; })
     .sort(function (a, b) { return (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) || (a.allDay ? 0 : 1) - (b.allDay ? 0 : 1) || (a.start || 0) - (b.start || 0); })
     .slice(0, 40)
-    .map(function (e) { return { t: String(e.title || '').slice(0, 80), c: e.calendar === 'Life' ? 'life' : 'chasyn', a: !!e.allDay, d: e.date, e: e.endDate || e.date, s: e.time || '', f: e.endTime || '' }; });
+    .map(function (e) { return { t: String(e.title || '').slice(0, 80), c: e.calendar === 'Life' ? 'life' : 'chasyn', a: !!e.allDay, d: e.date, e: e.endDate || e.date, s: e.time || '', f: e.endTime || '', k: e.color || '' }; });
   return { ok: true, today: today, events: evs };
 }
 // ---------- Finances: turn a quick note like "paid Ryan $500 today for the vlog edit" into a payment ----------
