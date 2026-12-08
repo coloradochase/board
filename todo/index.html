@@ -1336,6 +1336,9 @@ body.is-dragging .gap-add, .item.done .gap-add { display: none; }
 .mf-empty { padding: 14px; font-size: 14px; color: var(--muted); }
 
 /* Phone widget: a pop-up that copies the Scriptable widget code with your private key in it. */
+.cal-wg { grid-column: 1 / -1; text-align: center; padding: 18px 0 4px; }
+.cal-wg button { font: 400 11px var(--body); background: none; border: 0; color: var(--muted); opacity: .45; cursor: pointer; padding: 2px 4px; }
+.cal-wg button:hover { opacity: .9; }
 .wg-back { position: fixed; inset: 0; background: rgba(20, 16, 12, .45); z-index: 200; display: grid; place-items: center; padding: 16px; }
 .wg-pop { background: var(--sheet); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; max-width: 440px; width: 100%; max-height: 90vh; overflow: auto; padding: 20px 22px; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
 .wg-pop h3 { margin: 0 0 4px; font-size: 18px; }
@@ -1521,6 +1524,7 @@ body.is-dragging .gap-add, .item.done .gap-add { display: none; }
       <div id="cal-events"></div>
       <div class="mail-empty" id="cal-empty" hidden></div>
     </div>
+    <div class="cal-wg"><button id="cal-widget" type="button" hidden>Phone widget</button></div>
   </section>
 
   <section class="road" id="road" aria-label="Roadmap" hidden>
@@ -2228,11 +2232,9 @@ Script.complete();
       who.appendChild(span);
       var out = document.createElement("button"); out.className = "link-btn"; out.type = "button"; out.textContent = "Sign out";
       out.addEventListener("click", function () { auth.signOut(); });
-      if (meName && CAL_API) {   // iPhone widget for your own to-do list
-        var wgb = document.createElement("button"); wgb.className = "link-btn"; wgb.type = "button"; wgb.textContent = "Phone widget";
-        wgb.addEventListener("click", openWidgetPop);
-        who.appendChild(wgb);
-      }
+      var wgb = document.getElementById("cal-widget");   // iPhone widget link, tucked at the bottom of the calendar
+      wgb.hidden = !(meName && CAL_API);
+      if (!wgb.dataset.on) { wgb.dataset.on = "1"; wgb.addEventListener("click", openWidgetPop); }
       who.appendChild(out);
     } else who.hidden = true;
     render();
