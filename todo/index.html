@@ -417,6 +417,7 @@ body:not([data-tab="calendar"]):not([data-tab="roadmap"]) .calmap { display: non
 .rd-stems .stem.past { stroke: var(--muted); opacity: .6; }
 .rd-pin foreignObject { overflow: visible; }
 .rd-card-wrap { height: 100%; display: flex; flex-direction: column; justify-content: flex-end; }
+.rd-card-wrap.under { justify-content: flex-start; }
 .rd-card { box-sizing: border-box; padding: 6px 9px 6px; background: var(--sheet); border: 1px solid var(--line); border-top: 3px solid var(--accent); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.08); font-family: var(--body); color: var(--ink); text-align: left; transition: transform .12s ease, box-shadow .12s ease; }
 .rd-pin:hover .rd-card, .rd-pin.sel .rd-card { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(0,0,0,.14); }
 .rd-ct { font-weight: 600; line-height: 1.22; overflow-wrap: anywhere; }
@@ -4516,17 +4517,25 @@ Script.complete();
       var lines = Math.max(1, Math.ceil(n * fs * 0.56 / (w - 18)));
       var nfs = 10.5, nlines = notes ? Math.ceil(notes.length * nfs * 0.55 / (w - 18)) : 0;
       var h = 12 + lines * fs * 1.22 + 14 + nlines * nfs * 1.3;
-      var bx = Math.max(8, Math.min(992 - w, pt.x - w / 2)), bottom = pt.y - 28;
-      for (var guard = 0; guard < 20; guard++) {   // stack upward past any card it would cover
-        var hit = placed.filter(function (q) { return q.row === row && bx < q.x + q.w + 6 && bx + w + 6 > q.x && bottom > q.top - 6 && bottom - h < q.bottom + 6; })[0];
-        if (!hit) break;
-        bottom = hit.top - 8;
+      var bx = Math.max(8, Math.min(992 - w, pt.x - w / 2));
+      function fit(up) {   // stack away from the road past any card it would cover; fits = stays clear of the next road row
+        var top = up ? pt.y - 28 - h : pt.y + 28;
+        for (var guard = 0; guard < 20; guard++) {
+          var hit = placed.filter(function (q) { return bx < q.x + q.w + 6 && bx + w + 6 > q.x && top + h > q.top - 6 && top < q.bottom + 6; })[0];
+          if (!hit) break;
+          top = up ? hit.top - 8 - h : hit.bottom + 8;
+        }
+        var fits = up ? top >= (row ? RD.ROWS[row - 1] + 22 : 4) : (row === 2 || top + h <= RD.ROWS[row + 1] - 22);
+        return { top: top, bottom: top + h, up: up, fits: fits, dist: up ? pt.y - top - h : top - pt.y };
       }
-      placed.push({ row: row, x: bx, w: w, top: bottom - h, bottom: bottom });
+      var a = fit(true), b = fit(false);   // above the road, or underneath when that's closer or the top is full
+      var pos = a.fits !== b.fits ? (a.fits ? a : b) : (b.dist < a.dist - 1 ? b : a);
+      var bottom = pos.bottom;
+      placed.push({ row: row, x: bx, w: w, top: pos.top, bottom: pos.bottom });
       var g = sv("g", { class: "rd-pin" + (it.date < today ? " past" : "") + (roadEditing === it.id ? " sel" : ""), "data-id": it.id, tabindex: "0", role: "button", "aria-label": title + ", " + fmtShort(it.date) }, svg);
-      sv("line", { x1: pt.x, y1: pt.y - 9, x2: pt.x, y2: bottom, class: "stem" + (it.date < today ? " past" : "") }, stems);   // lines sit behind every card
-      var fo = sv("foreignObject", { x: bx, y: bottom - h - 60, width: w, height: h + 60 }, g);
-      var wrap = document.createElement("div"); wrap.className = "rd-card-wrap";
+      sv("line", { x1: pt.x, y1: pos.up ? pt.y - 9 : pt.y + 9, x2: pt.x, y2: pos.up ? bottom : pos.top, class: "stem" + (it.date < today ? " past" : "") }, stems);   // lines sit behind every card
+      var fo = pos.up ? sv("foreignObject", { x: bx, y: bottom - h - 60, width: w, height: h + 60 }, g) : sv("foreignObject", { x: bx, y: pos.top, width: w, height: h + 60 }, g);
+      var wrap = document.createElement("div"); wrap.className = "rd-card-wrap" + (pos.up ? "" : " under");
       var card = document.createElement("div"); card.className = "rd-card";
       var t1 = document.createElement("div"); t1.className = "rd-ct"; t1.style.fontSize = fs + "px"; t1.textContent = title;
       var t2 = document.createElement("div"); t2.className = "rd-cd"; t2.textContent = fmtShort(it.date);
@@ -4535,6 +4544,8 @@ Script.complete();
       wrap.appendChild(card); fo.appendChild(wrap);
       sv("circle", { cx: pt.x, cy: pt.y, r: 8, class: "dot" }, g);
     });
+    var lowest = placed.reduce(function (m, q) { return Math.max(m, q.bottom); }, 0);
+    svg.setAttribute("viewBox", "0 0 1000 " + Math.max(730, Math.ceil(lowest + 16)));
     // today
     if (roadYear === thisYear) {
       var tp = datePoint(today), tg = sv("g", { class: "rd-today" }, svg);
