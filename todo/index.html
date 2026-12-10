@@ -1209,6 +1209,8 @@ body:not([data-tab="finance"]) .fin { display: none; }
 .item { border-bottom-color: color-mix(in srgb, var(--line) 70%, transparent); }
 /* Urgent: a thin warm line and a light warm tint, not a full red row */
 .item.urgent { background: color-mix(in srgb, var(--urgent) 16%, var(--sheet)); box-shadow: inset 4px 0 0 var(--urgent); }
+/* Personal (only you can see it): a blue line and a light blue tint; urgent red still wins */
+.item.personal:not(.urgent):not(.done) { background: color-mix(in srgb, #3f8fe0 22%, var(--sheet)); box-shadow: inset 4px 0 0 #3f8fe0; }
 /* Tabs: soft pills without outlines; the open one is filled */
 .tabs { gap: 8px; padding: 4px 0 8px; }
 .tabs button { border-color: transparent; background: transparent; padding: 8px 16px; }
@@ -1640,6 +1642,8 @@ const MUTED = dyn("#8f8172", "#9a8b7a");
 const LINE = dyn("#ebe2d6", "#3a3027");
 const RED = dyn("#c62f22", "#ef5a4c");
 const RED_BG = dyn("#f6dcd7", "#462821");
+const BLUE = new Color("#3f8fe0");
+const BLUE_BG = dyn("#dbe8f7", "#1f2d3d");   // personal to-dos (only you see them)
 // The board's fonts (Familjen Grotesk, IBM Plex) can't load inside iPhone widgets, so these are the closest built-in ones
 const MONO = (n) => new Font("Menlo-Regular", n);
 const BODY = (n) => Font.mediumSystemFont(n);
@@ -1711,6 +1715,7 @@ function build(d, family) {
     num++;
     const row = w.addStack(); row.centerAlignContent(); row.spacing = small ? 7 : 8; row.cornerRadius = 6;
     if (it.u) { row.backgroundColor = RED_BG; row.setPadding(0, 0, 0, 6); rule(row, RED, 0, 3).size = new Size(3, 26); }
+    else if (it.p) { row.backgroundColor = BLUE_BG; row.setPadding(0, 0, 0, 6); rule(row, BLUE, 0, 3).size = new Size(3, 26); }
     else row.setPadding(0, 3, 0, 6);
     if (!small) { const n = row.addText(String(num).padStart(2, "0")); n.font = MONO(11.5); n.textColor = it.u ? RED : MUTED; }
     const box = row.addStack(); box.size = new Size(15, 15); box.cornerRadius = 4; box.borderWidth = 1.4; box.borderColor = it.u ? RED : MUTED;
@@ -1992,6 +1997,25 @@ Script.complete();
   function setStatus(msg, isErr) { var s = $("status"); s.textContent = msg || ""; s.className = "status" + (isErr ? " err" : ""); }
   function pad(n) { return n < 10 ? "0" + n : String(n); }
   function find(id) { for (var i = 0; i < tasks.length; i++) if (tasks[i].id === id) return tasks[i]; return null; }
+  // Personal to-dos (type "personal" in a new task) live in their own collection that only their owner can read.
+  var pubTasks = [], myTasks = [], myUnsub = null;
+  function pcol() { return col.firestore.collection("personalTasks"); }
+  function tref(id, data) { var t = data || find(id); return t && t.owner ? pcol().doc(id) : col.doc(id); }
+  function mergeTasks() { tasks = pubTasks.concat(myTasks); }
+  function startMine() {
+    if (myUnsub || !user || !user.email) return;
+    myUnsub = pcol().where("owner", "==", String(user.email).toLowerCase()).onSnapshot(function (snap) {
+      myTasks = snap.docs.map(function (d) { return Object.assign({}, d.data(), { id: d.id }); });
+      mergeTasks(); if (loaded) { render(); refreshUps(); }
+    }, function () {});
+  }
+  function stopMine() { if (myUnsub) { myUnsub(); myUnsub = null; } myTasks = []; mergeTasks(); }
+  var PERSONAL_RE = /(^|\s)personal(?=\s|$)/i;
+  function splitPersonal(v) {   // "get labcore testing personal" -> { title: "get labcore testing", personal: true }
+    if (!PERSONAL_RE.test(v)) return { title: v, personal: false };
+    var t = v.replace(PERSONAL_RE, " ").replace(/\s+/g, " ").trim();
+    return t ? { title: t, personal: true } : { title: v, personal: false };
+  }
   function topOrder() { var open = sorted().open; return open.length ? Math.min.apply(null, open.map(function (x) { return x.order || 0; })) - 1000 : 1000; }
   function sorted() {
     var open = tasks.filter(function (t) { return !t.done; }).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
@@ -2010,7 +2034,7 @@ Script.complete();
   // ---------- render ----------
   function itemEl(t, idx, isDone) {
     var li = document.createElement("li");
-    li.className = "item" + (t.done ? " done" : "") + (!t.done && t.priority === "urgent" ? " urgent" : "") + (t.notes ? " has-note" : "") + (notingId === t.id ? " noting" : "") + (!t.done && picked.indexOf(t.id) >= 0 ? " picked" : "");
+    li.className = "item" + (t.done ? " done" : "") + (!t.done && t.priority === "urgent" ? " urgent" : "") + (t.owner ? " personal" : "") + (t.notes ? " has-note" : "") + (notingId === t.id ? " noting" : "") + (!t.done && picked.indexOf(t.id) >= 0 ? " picked" : "");
     li.dataset.id = t.id;
     var ro = canEdit ? "" : " readonly";
     var row = document.createElement("div");
@@ -2272,7 +2296,7 @@ Script.complete();
     Object.keys(patch).forEach(function (k) { if (patch[k] === DEL) delete t[k]; else t[k] = patch[k]; });
     if ("notes" in patch) savedNotes[id] = patch.notes === DEL ? "" : patch.notes;
     render();
-    return col.doc(id).update(toFs(patch)).catch(denied);
+    return tref(id).update(toFs(patch)).catch(denied);
   }
   function rowOf(id) { return document.querySelector('.item[data-id="' + id + '"]'); }
   function calm() { return matchMedia("(prefers-reduced-motion: reduce)").matches; }
@@ -2313,15 +2337,16 @@ Script.complete();
     }
     if (op.type === "delete") {
       animateOut(op.id, "remove", function () {
+        var dref = tref(op.id);
         tasks = tasks.filter(function (x) { return x.id !== op.id; }); render();
-        col.doc(op.id).delete().catch(denied);
+        dref.delete().catch(denied);
       });
       return;
     }
     if (op.type === "create") {
       if (!find(op.id)) tasks.push(Object.assign({ id: op.id }, op.data));
       render(); animateIn(op.id);
-      return col.doc(op.id).set(op.data).catch(denied);
+      return tref(op.id, op.data).set(op.data).catch(denied);
     }
   }
   // The rest of the site (Music, Vlogs, Meetings, Roadmap, email cards, colors, Finances) shares this list.
@@ -2441,9 +2466,10 @@ Script.complete();
     e.preventDefault();
     var input = $("new-task"), v = input.value.trim();
     if (!v || !canEdit) return;
-    var open = sorted().open;
+    var open = sorted().open, sp = splitPersonal(v); v = sp.title;
     var t = { title: v, done: false, order: topOrder(), notes: "", assignee: whoAmI() || "Chase", createdAt: Date.now() };   // new tasks go on top of your own list
-    var ref = col.doc();
+    if (sp.personal && user && user.email) t.owner = String(user.email).toLowerCase();   // only you can see it
+    var ref = t.owner ? pcol().doc() : col.doc();
     remember({ label: "add “" + v.slice(0, 40) + "”", undo: { type: "delete", id: ref.id }, redo: { type: "create", id: ref.id, data: t } });
     runOp({ type: "create", id: ref.id, data: t });
     input.value = "";
@@ -2519,7 +2545,7 @@ Script.complete();
       var prev = savedNotes[id];
       savedNotes[id] = v;
       remember({ label: describe({ notes: v }, find(id)), undo: { type: "update", id: id, patch: { notes: prev } }, redo: { type: "update", id: id, patch: { notes: v } } });
-      col.doc(id).update({ notes: v }).catch(denied);
+      tref(id).update({ notes: v }).catch(denied);
     };
     if (now) run(); else noteTimers[id] = setTimeout(run, 700);
   }
@@ -2853,7 +2879,7 @@ Script.complete();
   var timer = setTimeout(function () { setStatus("Can't reach the list yet. Check your connection.", true); }, 10000);
   col.onSnapshot({ includeMetadataChanges: true }, function (snap) {
     if (!snap.metadata.fromCache) { clearTimeout(timer); if (!/team list|Couldn't|Sign-in/.test($("status").textContent)) setStatus(""); }
-    tasks = snap.docs.map(function (d) { return Object.assign({}, d.data(), { id: d.id }); });
+    pubTasks = snap.docs.map(function (d) { return Object.assign({}, d.data(), { id: d.id }); }); mergeTasks();
     loaded = true;
     render();
     refreshUps();
@@ -6269,6 +6295,7 @@ Script.complete();
     setEditMode();
     if (loaded) render();   // your own list moves to the top once we know who you are
     if (u) startDivs(); else stopDivs();
+    stopMine(); if (u) startMine();
     if (u) { startMail(); startMusic(); startVlogs(); startCal(); startRoad(); startMeet(); startPhotos(); startFin(); } else { stopMail(); stopMusic(); stopVlogs(); stopCal(); stopRoad(); stopMeet(); stopPhotos(); stopFin(); }
   });
 })();

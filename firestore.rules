@@ -32,6 +32,23 @@ service cloud.firestore {
       allow delete: if isEditor();
     }
 
+    // Personal to-dos: only the person who made one can ever read or change it (never the team, never the TV board).
+    function validPersonal(d) {
+      return d.keys().hasOnly(['title', 'done', 'order', 'notes', 'createdAt', 'doneAt', 'priority', 'assignee', 'owner'])
+        && d.owner == request.auth.token.email.lower()
+        && d.title is string && d.title.size() > 0 && d.title.size() <= 300
+        && d.done is bool
+        && d.order is number
+        && (!('notes' in d) || (d.notes is string && d.notes.size() <= 5000))
+        && (!('priority' in d) || d.priority == 'urgent')
+        && (!('assignee' in d) || d.assignee in ['Becca', 'Sam', 'Carson', 'Chase', 'Ryan']);
+    }
+    match /personalTasks/{taskId} {
+      allow read, delete: if isEditor() && resource.data.owner == request.auth.token.email.lower();
+      allow create: if isEditor() && validPersonal(request.resource.data);
+      allow update: if isEditor() && resource.data.owner == request.auth.token.email.lower() && validPersonal(request.resource.data);
+    }
+
     // Dividers between to-dos: a name and a color, team only (kept out of tasks so the TV board never shows them).
     match /dividers/{divId} {
       allow read, delete: if isEditor();
