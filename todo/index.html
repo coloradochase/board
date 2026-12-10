@@ -1309,6 +1309,11 @@ body.is-dragging .gap-add, .item.done .gap-add { display: none; }
 .div-pal button { width: 26px; height: 26px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; background: var(--sw); }
 .div-pal button.on { box-shadow: 0 0 0 2px var(--sheet), 0 0 0 4px var(--ink); }
 .divline.dragging { z-index: 5; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+.div-shift { flex: none; width: 28px; height: 28px; margin-left: -4px; border: 0; border-radius: 8px; background: none; cursor: pointer; display: grid; place-items: center; padding: 0; color: var(--dc); opacity: 0; pointer-events: none; transition: opacity .15s ease; }
+.div-shift svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.5; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.divline.shift-on .div-shift, .div-shift:focus-visible { opacity: 1; pointer-events: auto; }
+.div-shift:hover { background: var(--accent-soft); }
+@media (hover: none) { .div-shift { opacity: .8; pointer-events: auto; } }
 
 /* Meetings search: type a word, get each meeting that has it, click a line to jump right to it. */
 .meet-find { position: relative; }
@@ -2617,10 +2622,27 @@ Script.complete();
     li.className = "divline"; li.dataset.div = d.id;
     li.style.setProperty("--dc", /^#[0-9a-fA-F]{6}$/.test(d.color || "") ? d.color : DIV_YELLOW);
     li.innerHTML = (canEdit ? '<button class="handle" type="button" aria-label="Move divider (drag, or use arrow keys)">' + GRIP + '</button>' : '') +
-      '<span class="div-rule"></span><input class="div-title" maxlength="80" placeholder="' + (canEdit ? "Name this section" : "") + '" aria-label="Divider name"' + (canEdit ? "" : " readonly") + '><span class="div-rule grow"></span>' +
+      '<span class="div-rule"></span><input class="div-title" maxlength="80" placeholder="' + (canEdit ? "Name this section" : "") + '" aria-label="Divider name"' + (canEdit ? "" : " readonly") + '>' +
+      (canEdit && dayIn(d.title) ? '<button type="button" class="div-shift" aria-label="Push this day and the days below it back one day" title="Push back a day: this day and every day below it move one day later">' + CALDOWN + '</button>' : '') +
+      '<span class="div-rule grow"></span>' +
       (canEdit ? '<button type="button" class="div-color" aria-label="Divider color" aria-haspopup="true"><i></i></button><button type="button" class="div-x" aria-label="Delete divider">' + XICON + '</button>' + gapBtn() : '');
     var inp = li.querySelector(".div-title"); inp.value = d.title || ""; fitDiv(inp);
     return li;
+  }
+  // Day dividers: the calendar button pushes this day and every day divider below it one day later (Tuesday to Wednesday, Wednesday to Thursday...).
+  var CALDOWN = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3M8 8.5v3.5M6.3 10.5 8 12.2l1.7-1.7"/></svg>';
+  var DAY_FULL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], DAY_STEM = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+  var DAY_RE = /\b(sun|mon|tue|wed|thu|fri|sat)(?:[a-z]*day|s|rs|r)?\b/i;   // Tuesday, Tues, Tue, Thurs, even a typo like Wednsday
+  function dayIn(title) { return DAY_RE.test(title || ""); }
+  function nextDay(title) {
+    return String(title || "").replace(DAY_RE, function (w, stem) {
+      var n = DAY_FULL[(DAY_STEM.indexOf(stem.toLowerCase()) + 1) % 7], out = /day$/i.test(w) ? n : n.slice(0, 3);
+      return w === w.toUpperCase() ? out.toUpperCase() : w[0] === w[0].toLowerCase() ? out.toLowerCase() : out;
+    });
+  }
+  function shiftDays(id) {
+    var list = groupList(id), i = list.findIndex(function (x) { return x.id === id; }); if (i < 0) return;
+    list.slice(i).forEach(function (x) { if (x.isDiv && dayIn(x.title)) divSet(x.id, { title: nextDay(x.title) }, "push days back"); });   // one undo step for all of them
   }
   function fitDiv(el) { el.style.width = Math.max(12, (el.value || el.placeholder || "").length + 3) + "ch"; }
   function divSet(id, patch, label) {
@@ -2657,6 +2679,18 @@ Script.complete();
       clearTimeout(gapTimer); g.classList.remove("show");
     });
   });
+  // The calendar button shows after the mouse rests on a day divider for a second.
+  var SHIFT_HOLD = 1000, shiftTimer = 0;
+  [peopleBox, myBox].forEach(function (box) {
+    box.addEventListener("mouseover", function (e) {
+      var li = e.target.closest(".divline"); if (!li || li.classList.contains("shift-on") || !li.querySelector(".div-shift")) return;
+      clearTimeout(shiftTimer); shiftTimer = setTimeout(function () { if (li.matches(":hover")) li.classList.add("shift-on"); }, SHIFT_HOLD);
+    });
+    box.addEventListener("mouseout", function (e) {
+      var li = e.target.closest(".divline"); if (!li || li.contains(e.relatedTarget)) return;
+      clearTimeout(shiftTimer); li.classList.remove("shift-on");
+    });
+  });
   function closeDivPal() { if (divPal) { divPal.remove(); divPal = null; } }
   document.addEventListener("pointerdown", function (e) { if (divPal && !e.target.closest(".div-pal, .div-color")) closeDivPal(); }, true);
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeDivPal(); });
@@ -2667,6 +2701,7 @@ Script.complete();
       if (gap) { if (gap.classList.contains("show") || e.detail === 0) addDividerAfter(gap.closest(".item, .divline")); return; }   // only once the + is showing (or from the keyboard)
       var li = e.target.closest(".divline"); if (!li) return;
       var id = li.dataset.div, d = divFind(id); if (!d) return;
+      if (e.target.closest(".div-shift")) { shiftDays(id); return; }
       if (e.target.closest(".div-x")) {
         var before = shadowOf("dividers", id) || { title: d.title || "", color: d.color || DIV_YELLOW, order: d.order || 0, assignee: groupOf(d), createdAt: d.createdAt || Date.now(), updatedAt: Date.now() };
         dividers = dividers.filter(function (x) { return x.id !== id; }); render();
