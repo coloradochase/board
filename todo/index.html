@@ -1309,11 +1309,15 @@ body.is-dragging .gap-add, .item.done .gap-add { display: none; }
 .div-pal button { width: 26px; height: 26px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; background: var(--sw); }
 .div-pal button.on { box-shadow: 0 0 0 2px var(--sheet), 0 0 0 4px var(--ink); }
 .divline.dragging { z-index: 5; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
-.div-shift { flex: none; width: 28px; height: 28px; margin-left: -4px; border: 0; border-radius: 8px; background: none; cursor: pointer; display: grid; place-items: center; padding: 0; color: var(--dc); opacity: 0; pointer-events: none; transition: opacity .15s ease; }
-.div-shift svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.5; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.divline.shift-on .div-shift, .div-shift:focus-visible { opacity: 1; pointer-events: auto; }
+/* the calendar button takes no room until you rest on the divider; then the line slides over to make space for it */
+.div-shift { flex: none; width: 0; height: 28px; margin: 0 -8px 0 0; border: 0; border-radius: 8px; background: none; cursor: pointer; display: grid; place-items: center; padding: 0; overflow: hidden; color: var(--dc); opacity: 0; pointer-events: none;
+  transition: width .38s cubic-bezier(.2, 1.3, .4, 1), margin .38s cubic-bezier(.2, 1.3, .4, 1), opacity .2s ease .08s; }
+.div-shift svg { flex: none; width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.5; fill: none; stroke-linecap: round; stroke-linejoin: round; transform: scale(.4) rotate(-20deg); transition: transform .38s cubic-bezier(.2, 1.4, .4, 1) .05s; }
+.divline.shift-on .div-shift, .div-shift:focus-visible { width: 28px; margin: 0 2px 0 -4px; opacity: 1; pointer-events: auto; }
+.divline.shift-on .div-shift svg, .div-shift:focus-visible svg { transform: none; }
 .div-shift:hover { background: var(--accent-soft); }
-@media (hover: none) { .div-shift { opacity: .8; pointer-events: auto; } }
+@media (hover: none) { .div-shift { width: 28px; margin: 0 2px 0 -4px; opacity: .8; pointer-events: auto; } .div-shift svg { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .div-shift, .div-shift svg { transition: none; } }
 
 /* Meetings search: type a word, get each meeting that has it, click a line to jump right to it. */
 .meet-find { position: relative; }
@@ -2214,7 +2218,10 @@ Script.complete();
     ta.style.height = "auto";
     ta.style.height = (ta.scrollHeight + (ta.classList.contains("title") ? 0 : 2)) + "px";
   }
-  function growAll() { Array.prototype.forEach.call(document.querySelectorAll("textarea.note, textarea.title"), grow); }
+  function growAll() {
+    Array.prototype.forEach.call(document.querySelectorAll("textarea.note, textarea.title"), grow);
+    Array.prototype.forEach.call(document.querySelectorAll(".div-title"), function (el) { if (el.offsetParent) fitDiv(el); });   // measured once it's on the page and the fonts are in
+  }
   var rz = 0;
   window.addEventListener("resize", function () { cancelAnimationFrame(rz); rz = requestAnimationFrame(growAll); });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(growAll);
@@ -2644,7 +2651,15 @@ Script.complete();
     var list = groupList(id), i = list.findIndex(function (x) { return x.id === id; }); if (i < 0) return;
     list.slice(i).forEach(function (x) { if (x.isDiv && dayIn(x.title)) divSet(x.id, { title: nextDay(x.title) }, "push days back"); });   // one undo step for all of them
   }
-  function fitDiv(el) { el.style.width = Math.max(12, (el.value || el.placeholder || "").length + 3) + "ch"; }
+  var fitCtx = null;
+  function fitDiv(el) {   // the title box hugs its words, so the colored lines sit right next to them
+    var txt = el.value || el.placeholder || "";
+    fitCtx = fitCtx || document.createElement("canvas").getContext("2d");
+    var cs = getComputedStyle(el); fitCtx.font = cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily;
+    var w = fitCtx.measureText(txt).width;
+    if (!w) { el.style.width = Math.max(6, txt.length + 1) + "ch"; return; }
+    el.style.width = Math.ceil(w + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + 4) + "px";
+  }
   function divSet(id, patch, label) {
     var d = divFind(id); if (!d) return;
     Object.assign(d, patch); render();
