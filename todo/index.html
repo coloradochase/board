@@ -2656,26 +2656,41 @@ Script.complete();
     li.style.setProperty("--dc", /^#[0-9a-fA-F]{6}$/.test(d.color || "") ? d.color : DIV_YELLOW);
     li.innerHTML = (canEdit ? '<button class="handle" type="button" aria-label="Move divider (drag, or use arrow keys)">' + GRIP + '</button>' : '') +
       '<span class="div-rule"></span><input class="div-title" maxlength="80" placeholder="' + (canEdit ? "Name this section" : "") + '" aria-label="Divider name"' + (canEdit ? "" : " readonly") + '>' +
-      (canEdit && dayIn(d.title) ? '<button type="button" class="div-shift" aria-label="Push this day and the days below it back one day" title="Push back a day: this day and every day below it move one day later">' + CALDOWN + '</button>' : '') +
+      (canEdit && dayIn(d.title) ? '<button type="button" class="div-shift" aria-label="Move every day in this list one day later" title="Next day: every day divider in this list moves one day later">' + CALDOWN + '</button>' : '') +
       '<span class="div-rule grow"></span>' +
       (canEdit ? '<button type="button" class="div-color" aria-label="Divider color" aria-haspopup="true"><i></i></button><button type="button" class="div-x" aria-label="Delete divider">' + XICON + '</button>' + gapBtn() : '');
     var inp = li.querySelector(".div-title"); inp.value = d.title || ""; fitDiv(inp);
     return li;
   }
-  // Day dividers: the calendar button pushes this day and every day divider below it one day later (Tuesday to Wednesday, Wednesday to Thursday...).
+  // Day dividers: the calendar button moves every day divider in the list one day later (Tuesday to Wednesday, Wednesday to Thursday...).
   var CALDOWN = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3M8 8.5v3.5M6.3 10.5 8 12.2l1.7-1.7"/></svg>';
   var DAY_FULL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], DAY_STEM = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-  var DAY_RE = /\b(sun|mon|tue|wed|thu|fri|sat)(?:[a-z]*day|s|rs|r)?\b/i;   // Tuesday, Tues, Tue, Thurs, even a typo like Wednsday
-  function dayIn(title) { return DAY_RE.test(title || ""); }
-  function nextDay(title) {
-    return String(title || "").replace(DAY_RE, function (w, stem) {
-      var n = DAY_FULL[(DAY_STEM.indexOf(stem.toLowerCase()) + 1) % 7], out = /day$/i.test(w) ? n : n.slice(0, 3);
-      return w === w.toUpperCase() ? out.toUpperCase() : w[0] === w[0].toLowerCase() ? out.toLowerCase() : out;
-    });
+  var DAY_SHORT = /^(sun|mon|tue|wed|thu|fri|sat)(?:[a-z]*day|s|rs|r)?$/;   // Tuesday, Tues, Tue, Thurs, Wednsday
+  function typoDist(a, b) {   // letters added, dropped, changed or swapped (Thrusday is 1 from Thursday)
+    var d = []; for (var i = 0; i <= a.length; i++) { d[i] = [i]; for (var j = 1; j <= b.length; j++) d[i][j] = i ? 0 : j; }
+    for (i = 1; i <= a.length; i++) for (j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+    return d[a.length][b.length];
   }
-  function shiftDays(id) {
-    var list = groupList(id), i = list.findIndex(function (x) { return x.id === id; }); if (i < 0) return;
-    list.slice(i).forEach(function (x) { if (x.isDiv && dayIn(x.title)) divSet(x.id, { title: nextDay(x.title) }, "push days back"); });   // one undo step for all of them
+  function dayOf(word) {   // which day a word means (0 = Sunday), or -1
+    var w = word.toLowerCase(), m = w.match(DAY_SHORT);
+    if (m) return DAY_STEM.indexOf(m[1]);
+    if (w.length < 5) return -1;
+    for (var k = 0; k < 7; k++) { var f = DAY_FULL[k].toLowerCase(); if (w[0] === f[0] && typoDist(w, f) <= 2) return k; }
+    return -1;
+  }
+  function dayWord(title) { var ws = String(title || "").match(/[A-Za-z]+/g) || []; for (var i = 0; i < ws.length; i++) if (dayOf(ws[i]) >= 0) return ws[i]; return ""; }
+  function dayIn(title) { return !!dayWord(title); }
+  function nextDay(title) {
+    var w = dayWord(title); if (!w) return title;
+    var n = DAY_FULL[(dayOf(w) + 1) % 7], out = /day$/i.test(w) || !DAY_SHORT.test(w.toLowerCase()) ? n : n.slice(0, 3);
+    out = w === w.toUpperCase() ? out.toUpperCase() : w[0] === w[0].toLowerCase() ? out.toLowerCase() : out;
+    return String(title).replace(new RegExp("\\b" + w + "\\b"), out);
+  }
+  function shiftDays(id) {   // every day divider in this list moves one day later, as one undo step
+    groupList(id).forEach(function (x) { if (x.isDiv && dayIn(x.title)) divSet(x.id, { title: nextDay(x.title) }, "push days forward"); });
   }
   var fitCtx = null;
   function fitDiv(el) {   // the title box hugs its words, so the colored lines sit right next to them
