@@ -279,7 +279,8 @@ function doPost(e) {
       return reply({ ok: true, pay: pay, mail: mail && { found: !!mail.found, summary: mail.summary || '', subject: mail.subject || '', from: mail.from || '', link: mail.link || '', searched: mail.searched || 0 } });
     }
     if (req.action === 'widget') return reply(widgetData(String(req.key || '')));
-    if (req.action === 'widgetCal') return reply(widgetCal(String(req.key || '')));   // calendar + weather widget, same key   // iPhone widget: its own private key, no sign-in
+    if (req.action === 'widgetCal') return reply(widgetCal(String(req.key || '')));
+    if (req.action === 'widgetDone') return reply(widgetDone(String(req.key || ''), String(req.id || ''), req.done !== false));   // desktop widget check box, same key   // calendar + weather widget, same key   // iPhone widget: its own private key, no sign-in
     var who = teamMember(req.idToken);
     if (!who) return reply({ ok: false, error: 'Sign in with a team account first.' });
     if (req.action === 'widgetKey') return reply(widgetKey(String(who).toLowerCase(), String(req.name || '')));
@@ -334,17 +335,33 @@ function widgetData(key) {
   var list = function (coll, fields) {
     var q = { structuredQuery: { from: [{ collectionId: coll }], select: { fields: fields.map(function (f) { return { fieldPath: f }; }) } } };
     return (fsFetch(FS + ':runQuery', 'post', q) || []).filter(function (r) { return r.document; }).map(function (r) {
-      var o = {}; Object.keys(r.document.fields || {}).forEach(function (f) { o[f] = fromValue(r.document.fields[f]); }); return o;
+      var o = { _id: r.document.name.split('/').pop() }; Object.keys(r.document.fields || {}).forEach(function (f) { o[f] = fromValue(r.document.fields[f]); }); return o;
     });
   };
   var tasks = list('tasks', ['title', 'assignee', 'done', 'priority', 'order']).filter(function (t) { return !t.done && mineOf(t) === k.name; });
   var divs = list('dividers', ['title', 'color', 'assignee', 'order']).filter(function (d) { return mineOf(d) === k.name; });
-  var items = tasks.map(function (t) { return { o: +t.order || 0, t: String(t.title || '').slice(0, 120), u: t.priority === 'urgent' }; })
+  var items = tasks.map(function (t) { return { o: +t.order || 0, i: t._id, t: String(t.title || '').slice(0, 120), u: t.priority === 'urgent' }; })
     .concat(divs.map(function (d) { return { o: +d.order || 0, d: String(d.title || '').slice(0, 60), c: d.color || '#e8b931' }; }))
     .sort(function (a, b) { return a.o - b.o; })
     .map(function (x) { delete x.o; return x; });
   var tc = getDoc('teamColors/' + k.name);
   return { ok: true, name: k.name, color: (tc && tc.color) || '', count: tasks.length, urgent: tasks.filter(function (t) { return t.priority === 'urgent'; }).length, items: items };
+}
+// Check a task off (or back on) from the desktop widget: only your own tasks, with your widget key.
+function widgetDone(key, id, done) {
+  var k = /^[0-9a-f]{64}$/.test(key) && widgetKeys()[key];
+  if (!k) return { ok: false, error: 'This widget needs a new code. Tap Phone widget on the board.' };
+  var ed = getDoc('config/editors') || {};
+  if ((ed.emails || []).map(function (e) { return String(e).toLowerCase(); }).indexOf(k.email) < 0) return { ok: false, error: 'This account is no longer on the team.' };
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return { ok: false, error: 'Unknown task.' };
+  var t = getDoc('tasks/' + id);
+  if (!t) return { ok: false, error: 'That task is gone.' };
+  var owner = WIDGET_PEOPLE.indexOf(t.assignee) >= 0 ? t.assignee : 'Chase';
+  if (owner !== k.name) return { ok: false, error: 'Not your task.' };
+  // done: set doneAt like the board; undone: drop doneAt (it's in the mask with no value) so it goes back to its spot
+  var fields = { done: toValue(!!done) }; if (done) fields.doneAt = toValue(Date.now());
+  fsFetch(FS + '/tasks/' + id + '?currentDocument.exists=true&updateMask.fieldPaths=done&updateMask.fieldPaths=doneAt', 'patch', { fields: fields });
+  return { ok: true, id: id, done: !!done };
 }
 function widgetCal(key) {   // the board's events (CHASYN and Life) from 2 weeks back (for long all-day ones) to a week ahead
   var k = /^[0-9a-f]{64}$/.test(key) && widgetKeys()[key];
