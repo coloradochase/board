@@ -1433,6 +1433,16 @@ body.song-full-open { overflow: hidden; }
 .song.full { position: fixed; inset: 0; z-index: 80; border-radius: 0; border: 0; overflow-y: auto; gap: 16px;
   padding: 26px max(22px, calc((100vw - 1100px) / 2)) 40px; }
 .song.full.enter { animation: song-full-in .22s ease both; }
+.song.full.enter-next { animation: song-next-in .26s cubic-bezier(.2, .8, .3, 1) both; }
+.song.full.enter-prev { animation: song-prev-in .26s cubic-bezier(.2, .8, .3, 1) both; }
+@keyframes song-next-in { from { opacity: 0; transform: translateX(40px); } to { opacity: 1; transform: none; } }
+@keyframes song-prev-in { from { opacity: 0; transform: translateX(-40px); } to { opacity: 1; transform: none; } }
+.song-nav { flex: none; display: flex; align-items: center; gap: 2px; margin-right: 4px; }
+.song-nav span { min-width: 42px; text-align: center; font: 600 12.5px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.song-nav .icon-btn { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); }
+.song-nav .icon-btn:not(:disabled):hover { border-color: var(--accent); color: var(--ink); }
+.song-nav .icon-btn:disabled { opacity: .3; cursor: default; }
+.song-nav svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @keyframes song-full-in { from { opacity: 0; transform: scale(.98); } to { opacity: 1; transform: none; } }
 .song.full .song-title { font-size: 30px; }
 .song.full .sa-head .sa-time { font-size: 14px; }
@@ -3440,6 +3450,14 @@ Script.complete();
       var del = document.createElement("button"); del.type = "button"; del.className = "icon-btn song-del"; del.setAttribute("aria-label", "Delete song"); del.innerHTML = TRASH;
       top.appendChild(del);
     }
+    if (songFull === sg.id) {   // full screen: arrows to the previous and next song
+      var order = sortedSongs(), at = order.map(function (x) { return x.id; }).indexOf(sg.id);
+      var nav = document.createElement("div"); nav.className = "song-nav";
+      nav.innerHTML = '<button type="button" class="icon-btn song-prev" aria-label="Previous song" title="Previous song"' + (at <= 0 ? " disabled" : "") + '>' + NAV_L + '</button>' +
+        '<span>' + (at + 1) + ' / ' + order.length + '</span>' +
+        '<button type="button" class="icon-btn song-next" aria-label="Next song" title="Next song"' + (at >= order.length - 1 ? " disabled" : "") + '>' + NAV_R + '</button>';
+      top.appendChild(nav);
+    }
     top.appendChild(fs);
     card.appendChild(top);
     if (songFull === sg.id) card.classList.add("full");
@@ -3463,12 +3481,14 @@ Script.complete();
   }
   var CHECK = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2 5 8.5l4.5-5"/></svg>';
   var songFull = null;   // id of the song shown full screen
+  var NAV_L = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg>', NAV_R = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>';
   var FS_IN = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg>';
   var FS_OUT = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg>';
-  function setFull(id) {
+  function setFull(id, dir) {
     songFull = id; document.body.classList.toggle("song-full-open", !!id);
     renderSongs();
-    if (id) { var c = songsBox.querySelector('.song[data-id="' + id + '"]'); if (c) { c.scrollTop = 0; c.classList.add("enter"); setTimeout(function () { c.classList.remove("enter"); }, 260); var b = c.querySelector(".song-fs"); if (b) b.focus({ preventScroll: true }); } }
+    if (id) { var c = songsBox.querySelector('.song[data-id="' + id + '"]'); if (c) { c.scrollTop = 0; var ec = dir > 0 ? "enter-next" : dir < 0 ? "enter-prev" : "enter";
+        c.classList.add(ec); setTimeout(function () { c.classList.remove(ec); }, 300); var b = c.querySelector(dir > 0 ? ".song-next:not(:disabled)" : dir < 0 ? ".song-prev:not(:disabled)" : ".song-fs") || c.querySelector(".song-fs"); if (b) b.focus({ preventScroll: true }); } }
   }
   function songExtraEl(sg) {
     var wrap = document.createElement("div"); wrap.className = "song-extra";
@@ -4628,6 +4648,8 @@ Script.complete();
     var id = card.dataset.id;
     if (e.target.closest(".sa-up")) { pickSong(id); return; }
     if (e.target.closest(".song-fs")) { setFull(songFull === id ? null : id); return; }
+    var sn = e.target.closest(".song-prev, .song-next");
+    if (sn && !sn.disabled) { var ord = sortedSongs(), d = sn.classList.contains("song-next") ? 1 : -1, nx = ord[ord.map(function (x) { return x.id; }).indexOf(id) + d]; if (nx) setFull(nx.id, d); return; }
     var nb = e.target.closest(".sa-nudge button");
     if (nb) { var nf = shownVersion(id); if (nf) { loadFile(nf); var nt = Math.max(0, (playingFile === nf.id ? songAudio.currentTime : 0) + parseFloat(nb.dataset.n)); seekTo(nf, nt / (songAudio.duration || nf.duration || 1), !songAudio.paused); } return; }
     if (e.target.closest(".sa-play")) { var cur = shownVersion(id); if (cur) togglePlay(cur); return; }
