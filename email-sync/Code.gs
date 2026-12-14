@@ -165,6 +165,30 @@ function addTeamMember() {
   Logger.log('Editors: ' + list.length + ' accounts. TEAM: ' + props.getProperty('TEAM'));
 }
 
+// Settings > Add member (Chase only): lets a Google account sign in to the site. They start with no tabs;
+// Chase gives them tabs in Settings. Their name goes in finance/people (the name list Settings reads) and TEAM (meeting notes).
+function addMember(name, email) {
+  name = name.replace(/\s+/g, ' ').trim(); email = email.trim().toLowerCase();
+  if (!/^[A-Za-z][A-Za-z .'-]{0,29}$/.test(name)) return { ok: false, error: 'Use a name with letters only (up to 30).' };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) return { ok: false, error: "That doesn't look like an email address." };
+  if (['claude duet', 'chase'].indexOf(name.toLowerCase()) >= 0) return { ok: false, error: 'That name is taken.' };
+  var lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    var people = getDoc('finance/people') || {};
+    var taken = Object.keys(people).filter(function (n) { return n.toLowerCase() === name.toLowerCase() && String(people[n]).toLowerCase() !== email; })[0];
+    if (taken) return { ok: false, error: taken + ' is already on the team with another email.' };
+    var ed = getDoc('config/editors') || {}, list = (ed.emails || []).map(function (e) { return String(e).toLowerCase(); });
+    var already = list.indexOf(email) >= 0 && Object.keys(people).some(function (n) { return String(people[n]).toLowerCase() === email; });
+    if (list.indexOf(email) < 0) { list.push(email); patchDoc('config/editors', { emails: list }); }
+    Object.keys(people).forEach(function (n) { if (String(people[n]).toLowerCase() === email && n !== name) delete people[n]; });
+    people[name] = email;
+    fsFetch(FS + '/finance/people', 'patch', { fields: (function () { var f = {}; Object.keys(people).forEach(function (n) { f[n] = toValue(String(people[n])); }); return f; })() });
+    var props = PropertiesService.getScriptProperties(), team = props.getProperty('TEAM') || '';
+    if (team && !new RegExp('(^|, )' + name.replace(/[.'-]/g, '\\$&') + '( \\(|,|$)', 'i').test(team)) props.setProperty('TEAM', team + ', ' + name);
+    return { ok: true, name: name, email: email, already: already };
+  } finally { lock.releaseLock(); }
+}
+
 // One-time cleanup: folds cards that belong to the same email chain into one card. Keeps the card you
 // renamed, flagged or moved (else one you didn't hide, else the newest) and removes the rest. Run from the editor.
 function mergeDuplicates() {
@@ -284,6 +308,10 @@ function doPost(e) {
     var who = teamMember(req.idToken);
     if (!who) return reply({ ok: false, error: 'Sign in with a team account first.' });
     if (req.action === 'widgetKey') return reply(widgetKey(String(who).toLowerCase(), String(req.name || '')));
+    if (req.action === 'addMember') {   // Settings > Add member: Chase only
+      if (String(who).toLowerCase() !== FIN_OWNER) return reply({ ok: false, error: 'Only Chase can add team members.' });
+      return reply(addMember(String(req.name || ''), String(req.email || '')));
+    }
     var needs = { add: 'calendar', refresh: 'calendar', meetStart: 'meetings', meetChunk: 'meetings', meetProcess: 'meetings' }[req.action];
     if (needs && !tabOK(who, needs)) return reply({ ok: false, error: "You don't have access to that tab." });
     if (req.action === 'add') {
