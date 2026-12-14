@@ -9,11 +9,19 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isEditor() {
+    // On the team list (config/editors).
+    function isMember() {
       return request.auth != null
         && request.auth.token.email_verified == true
         && request.auth.token.email.lower() in
            get(/databases/$(database)/documents/config/editors).data.emails;
+    }
+    // Team members who only work on vlogs (Ryan): they get the Vlogs tab and nothing else.
+    function isVlogOnly() {
+      return request.auth != null && request.auth.token.email.lower() in ['ryanmillercreate@gmail.com'];
+    }
+    function isEditor() {
+      return isMember() && !isVlogOnly();
     }
 
     function validTask(d) {
@@ -156,8 +164,8 @@ service cloud.firestore {
 
     // Vlogs tab: one card per vlog with a thumbnail (in Storage under vlogs/), a video link and an edit stage.
     match /vlogs/{vlogId} {
-      allow read, delete: if isEditor();
-      allow create, update: if isEditor()
+      allow read, delete: if isMember();
+      allow create, update: if isMember()
         && request.resource.data.keys().hasOnly(['title', 'stage', 'revs', 'order', 'link', 'thumb', 'thumbPath', 'notes', 'editor', 'story', 'createdAt', 'updatedAt'])
         && request.resource.data.title is string
         && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 120
@@ -184,7 +192,7 @@ service cloud.firestore {
     // Team colors: each person's name color, picked by clicking your own name. Anyone can see them; the team changes them.
     match /teamColors/{name} {
       allow read: if true;
-      allow create, update: if isEditor()
+      allow create, update: if isMember()
         && name in ['Becca', 'Sam', 'Carson', 'Chase', 'Ryan']
         && request.resource.data.keys().hasOnly(['color', 'updatedAt'])
         && request.resource.data.color is string && request.resource.data.color.matches('^#[0-9a-fA-F]{6}$');

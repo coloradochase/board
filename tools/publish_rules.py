@@ -27,14 +27,16 @@ def call(method, url, body=None):
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode()[:500]
 
-code, cur = call("GET", api + "/releases/cloud.firestore")
+STORAGE = os.path.basename(sys.argv[1]) == "storage.rules"
+REL = "firebase.storage/%s.firebasestorage.app" % PROJECT if STORAGE else "cloud.firestore"
+code, cur = call("GET", api + "/releases/" + REL)
 print("current release:", code, cur.get("rulesetName") if isinstance(cur, dict) else cur)
-code, rs = call("POST", api + "/rulesets", {"source": {"files": [{"name": "firestore.rules", "content": rules_text}]}})
+code, rs = call("POST", api + "/rulesets", {"source": {"files": [{"name": os.path.basename(sys.argv[1]), "content": rules_text}]}})
 if code >= 300:
     sys.exit("ruleset failed: %s %s" % (code, rs))
 print("new ruleset:", rs["name"])
-code, rel = call("PATCH", api + "/releases/cloud.firestore",
-                 {"release": {"name": "projects/%s/releases/cloud.firestore" % PROJECT, "rulesetName": rs["name"]}})
+code, rel = call("PATCH", api + "/releases/" + REL,
+                 {"release": {"name": "projects/%s/releases/%s" % (PROJECT, REL), "rulesetName": rs["name"]}})
 if code >= 300:
     sys.exit("release failed: %s %s" % (code, rel))
 print("released:", rel.get("rulesetName"))

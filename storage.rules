@@ -3,11 +3,18 @@ rules_version = '2';
 // Song files for the Music tab. Only the team (config/editors in Firestore) can read or change them.
 service firebase.storage {
   match /b/{bucket}/o {
-    function isEditor() {
+    function isMember() {
       return request.auth != null
         && request.auth.token.email_verified == true
         && request.auth.token.email.lower() in
            firestore.get(/databases/(default)/documents/config/editors).data.emails;
+    }
+    // Vlog-only team members (Ryan) can use vlog thumbnails and nothing else.
+    function isVlogOnly() {
+      return request.auth != null && request.auth.token.email.lower() in ['ryanmillercreate@gmail.com'];
+    }
+    function isEditor() {
+      return isMember() && !isVlogOnly();
     }
     match /photos/{file} {
       allow read, delete: if isEditor();
@@ -16,8 +23,8 @@ service firebase.storage {
         && request.resource.contentType.matches('image/.*');
     }
     match /vlogs/{vlogId}/{file} {
-      allow read, delete: if isEditor();
-      allow create: if isEditor()
+      allow read, delete: if isMember();
+      allow create: if isMember()
         && request.resource.size < 3 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
     }

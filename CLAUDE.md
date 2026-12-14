@@ -65,7 +65,7 @@ These notes carry over everything we set up together in claude.ai, so a new sess
 
 PEOPLE in todo/index.html: Chase, Becca, Sam, Carson, Ryan. Default colors (TEAM_COLOR): Chase #d9692b, Becca #b84f92, Sam #2f80c9, Carson #2e9a68, Ryan #7b5bd6.
 Each person can click their own name to pick a color from COLOR_CHOICES (8 colors, only ones nobody else has). Picks are saved in Firestore `teamColors/{name}` and every element with `data-person="Name"` gets that color through `--pc`.
-Ryan's email is mapped in `EMAIL_NAME` so his own list shows first when he signs in. Ryan is the default vlog editor.
+Ryan is vlog-only: when he signs in he sees just the Vlogs tab (`VLOG_ONLY` in todo/index.html), and the rules (`isVlogOnly()` in firestore.rules and storage.rules) keep him out of everything else (`isEditor()` excludes him; vlogs and teamColors use `isMember()`). Ryan is the default vlog editor.
 
 ## Testing
 

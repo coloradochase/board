@@ -374,6 +374,7 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select:
 body.tabbed[data-tab="music"] .grid { display: none; }
 body:not([data-tab="music"]) .music { display: none; }
 body.tabbed[data-tab="vlogs"] .grid { display: none; }
+body.vlog-only .grid, body.vlog-only #tabs button:not([data-tab="vlogs"]), body.vlog-only .status, body.vlog-only #count { display: none !important; }
 body:not([data-tab="vlogs"]) .vlogs-sec { display: none; }
 body.tabbed[data-tab="calendar"] .grid { display: none; }
 body.tabbed[data-tab="roadmap"] .grid { display: none; }
@@ -2132,6 +2133,10 @@ Script.complete();
   window.addEventListener("resize", function () { closeAssignMenu(false); });
   // who is signed in, as a team name: Ryan's account by email, everyone else by their Google name
   var EMAIL_NAME = { "ryanmillercreate@gmail.com": "Ryan" };
+  // Vlog-only team members (Ryan) see the Vlogs tab and nothing else. The database rules enforce it too.
+  var VLOG_ONLY = ["ryanmillercreate@gmail.com"];
+  function vlogOnly() { return !!user && VLOG_ONLY.indexOf(String(user.email || "").toLowerCase()) >= 0; }
+  try { if (localStorage.getItem("vlog-only") === "1") document.body.classList.add("vlog-only"); } catch (e) {}   // no flash of the to-do list while signing in
   function whoAmI() {
     if (!user) return "";
     var em = String(user.email || "").toLowerCase();
@@ -2922,6 +2927,7 @@ Script.complete();
   var XICON = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8"/></svg>';
   var wideMQ = window.matchMedia("(min-width: 701px)");
   function setTab(tab) {
+    if (vlogOnly()) tab = "vlogs";
     document.body.dataset.tab = tab;
     Array.prototype.forEach.call(document.querySelectorAll("#tabs button"), function (b) {
       // On wide screens the To-Do tab also shows emails, so it stays lit for "mail" too.
@@ -6310,6 +6316,10 @@ Script.complete();
     canEdit = !!u;   // the database rules have the final say; a refused write shows a message
     setEditMode();
     if (loaded) render();   // your own list moves to the top once we know who you are
+    var vo = vlogOnly();
+    document.body.classList.toggle("vlog-only", vo);
+    try { if (vo) localStorage.setItem("vlog-only", "1"); else localStorage.removeItem("vlog-only"); } catch (e) {}
+    if (vo) { stopDivs(); stopMine(); stopMail(); stopMusic(); stopCal(); stopRoad(); stopMeet(); stopPhotos(); stopFin(); startVlogs(); setTab("vlogs"); return; }
     if (u) startDivs(); else stopDivs();
     stopMine(); if (u) startMine();
     if (u) { startMail(); startMusic(); startVlogs(); startCal(); startRoad(); startMeet(); startPhotos(); startFin(); } else { stopMail(); stopMusic(); stopVlogs(); stopCal(); stopRoad(); stopMeet(); stopPhotos(); stopFin(); }
