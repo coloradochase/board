@@ -42,7 +42,7 @@ These notes carry over everything we set up together in claude.ai, so a new sess
 ## Backend
 
 - Firebase project `chasyn-board` (Blaze plan): Firestore + Google sign-in + Storage.
-  Only accounts listed in Firestore `config/editors` can read or write (rules use `isEditor()`).
+  Only accounts listed in Firestore `config/editors` can sign in to the team, and each tab is limited further by `access/tabs` (rules use `can('tab')`).
 - Collections: tasks, emails, emailsMeta, emailsHidden, emailsPrefs, events, roadmap, meetings, songs, songFiles, vlogs, headerPhotos, teamColors, config, payments, finance.
 - Finances tab (private): `payments` and `finance/access` are readable only by Chase (owner email hard-coded in the rules and `FIN_OWNER`) plus the emails he adds in `finance/access.emails` (the Access button, owner only). Not tied to `config/editors`. The Access picker reads names and emails from `finance/people` ({Name: email}, owner-only read, no page writes): I write it from `config/editors` via the Firestore REST API with clasp's token when the team changes.
 - Finances "To review": put bank charges (from a connector or a bank CSV) into `payReview` with `python3 -I tools/add_review.py charges.json` (format in the script). Chase checks or X's each one, then "Add as one payment" makes one Outgoing payment with an `items` list (expand arrow on the card). Plaid connector: Claude's directory only has "Plaid Developer Tools", which can't read personal transactions, so the bank link is built into the dashboard instead.
@@ -65,7 +65,7 @@ These notes carry over everything we set up together in claude.ai, so a new sess
 
 PEOPLE in todo/index.html: Chase, Becca, Sam, Carson, Ryan. Default colors (TEAM_COLOR): Chase #d9692b, Becca #b84f92, Sam #2f80c9, Carson #2e9a68, Ryan #7b5bd6.
 Each person can click their own name to pick a color from COLOR_CHOICES (8 colors, only ones nobody else has). Picks are saved in Firestore `teamColors/{name}` and every element with `data-person="Name"` gets that color through `--pc`.
-Ryan is vlog-only: when he signs in he sees just the Vlogs tab (`VLOG_ONLY` in todo/index.html), and the rules (`isVlogOnly()` in firestore.rules and storage.rules) keep him out of everything else (`isEditor()` excludes him; vlogs and teamColors use `isMember()`). Ryan is the default vlog editor.
+Tab access: Chase's gear button (Settings, owner only) picks who sees each tab. Firestore `access/tabs` holds {todo, mail, music, vlogs, meetings, calendar: [emails]}; Finances still uses `finance/access`. Rules use `can('tab')` (Chase always passes) in firestore.rules and storage.rules, and Code.gs checks `tabOK(email, tab)` for calendar, meetings and widget actions. Tabs someone can't open never load; people without To-Do get `body.no-todo` (tasks stay public for the TV board, so that part is hidden, not locked). Ryan currently has only Vlogs. Ryan is the default vlog editor.
 
 ## Testing
 

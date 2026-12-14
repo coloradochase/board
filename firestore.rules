@@ -4,7 +4,7 @@ rules_version = '2';
 // Paste this into Firebase console > Firestore Database > Rules, then Publish.
 //
 // - Anyone with the link can READ tasks (the TV board needs this, no login).
-// - Only signed-in Google accounts listed in config/editors can CHANGE tasks.
+// - Only signed-in Google accounts listed in config/editors, and given the tab in access/tabs, can use each tab.
 //   Add or remove team members in Firestore > config > editors > emails.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -16,12 +16,26 @@ service cloud.firestore {
         && request.auth.token.email.lower() in
            get(/databases/$(database)/documents/config/editors).data.emails;
     }
-    // Team members who only work on vlogs (Ryan): they get the Vlogs tab and nothing else.
-    function isVlogOnly() {
-      return request.auth != null && request.auth.token.email.lower() in ['ryanmillercreate@gmail.com'];
+    function isOwner() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() == 'chasynmusic@gmail.com';
     }
-    function isEditor() {
-      return isMember() && !isVlogOnly();
+    // Who can open each tab: Chase picks in Settings (access/tabs: tab name -> list of emails). Chase can open them all.
+    function can(tab) {
+      return isOwner()
+        || (isMember() && request.auth.token.email.lower() in get(/databases/$(database)/documents/access/tabs).data.get(tab, []));
+    }
+    match /access/tabs {
+      allow read: if isMember();
+      allow write: if isOwner()
+        && request.resource.data.keys().hasOnly(['todo', 'mail', 'music', 'vlogs', 'meetings', 'calendar', 'updatedAt'])
+        && request.resource.data.get('todo', []) is list && request.resource.data.get('todo', []).size() <= 30
+        && request.resource.data.get('mail', []) is list && request.resource.data.get('mail', []).size() <= 30
+        && request.resource.data.get('music', []) is list && request.resource.data.get('music', []).size() <= 30
+        && request.resource.data.get('vlogs', []) is list && request.resource.data.get('vlogs', []).size() <= 30
+        && request.resource.data.get('meetings', []) is list && request.resource.data.get('meetings', []).size() <= 30
+        && request.resource.data.get('calendar', []) is list && request.resource.data.get('calendar', []).size() <= 30;
     }
 
     function validTask(d) {
@@ -36,8 +50,8 @@ service cloud.firestore {
 
     match /tasks/{taskId} {
       allow read: if true;
-      allow create, update: if isEditor() && validTask(request.resource.data);
-      allow delete: if isEditor();
+      allow create, update: if can('todo') && validTask(request.resource.data);
+      allow delete: if can('todo');
     }
 
     // Personal to-dos: only the person who made one can ever read or change it (never the team, never the TV board).
@@ -52,15 +66,15 @@ service cloud.firestore {
         && (!('assignee' in d) || d.assignee in ['Becca', 'Sam', 'Carson', 'Chase', 'Ryan', 'Claude Duet']);
     }
     match /personalTasks/{taskId} {
-      allow read, delete: if isEditor() && resource.data.owner == request.auth.token.email.lower();
-      allow create: if isEditor() && validPersonal(request.resource.data);
-      allow update: if isEditor() && resource.data.owner == request.auth.token.email.lower() && validPersonal(request.resource.data);
+      allow read, delete: if can('todo') && resource.data.owner == request.auth.token.email.lower();
+      allow create: if can('todo') && validPersonal(request.resource.data);
+      allow update: if can('todo') && resource.data.owner == request.auth.token.email.lower() && validPersonal(request.resource.data);
     }
 
     // Dividers between to-dos: a name and a color, team only (kept out of tasks so the TV board never shows them).
     match /dividers/{divId} {
-      allow read, delete: if isEditor();
-      allow create, update: if isEditor()
+      allow read, delete: if can('todo');
+      allow create, update: if can('todo')
         && request.resource.data.keys().hasOnly(['title', 'color', 'order', 'assignee', 'createdAt', 'updatedAt'])
         && request.resource.data.title is string && request.resource.data.title.size() <= 80
         && request.resource.data.color is string && request.resource.data.color.matches('^#[0-9a-fA-F]{6}$')
@@ -71,24 +85,24 @@ service cloud.firestore {
     // Email cards: team only. Only the Email Sync script (running as the
     // project owner) writes them, so nobody can change them from the page.
     match /emails/{threadId} {
-      allow read: if isEditor();
+      allow read: if can('mail');
       allow write: if false;
     }
     match /emailsMeta/{doc} {
-      allow read: if isEditor();
+      allow read: if can('mail');
       allow write: if false;
     }
     // Emails the team hid with the X button (they return when a newer message arrives).
     match /emailsHidden/{threadId} {
-      allow read, delete: if isEditor();
-      allow create, update: if isEditor()
+      allow read, delete: if can('mail');
+      allow create, update: if can('mail')
         && request.resource.data.keys().hasOnly(['lastDate', 'hiddenAt'])
         && request.resource.data.lastDate is number;
     }
     // The team's own name, place and flag for each conversation (the AI never touches these).
     match /emailsPrefs/{threadId} {
-      allow read, delete: if isEditor();
-      allow create, update: if isEditor()
+      allow read, delete: if can('mail');
+      allow create, update: if can('mail')
         && request.resource.data.keys().hasOnly(['title', 'order', 'flag', 'updatedAt'])
         && (!('title' in request.resource.data) || (request.resource.data.title is string && request.resource.data.title.size() <= 80))
         && (!('order' in request.resource.data) || request.resource.data.order is number)
@@ -97,14 +111,14 @@ service cloud.firestore {
 
     // Calendar tab: copied from Google Calendar by the Email Sync script. Team only, read-only.
     match /events/{eventId} {
-      allow read: if isEditor();
+      allow read: if can('calendar');
       allow write: if false;
     }
 
     // Roadmap tab: milestones on the year's road. Team only.
     match /roadmap/{itemId} {
-      allow read, delete: if isEditor();
-      allow create, update: if isEditor()
+      allow read, delete: if can('calendar');
+      allow create, update: if can('calendar')
         && request.resource.data.keys().hasOnly(['title', 'date', 'notes', 'createdAt', 'updatedAt'])
         && request.resource.data.title is string
         && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 120
@@ -115,14 +129,14 @@ service cloud.firestore {
     // Meetings tab: title, date, time and notes from the team. The email-sync script (runs as the
     // project owner) adds the audio status, summary and transcript.
     match /meetings/{meetId} {
-      allow read, delete: if isEditor();
+      allow read, delete: if can('meetings');
       // create also allows the script's fields, so Undo can bring back a deleted meeting with its summary
-      allow create: if isEditor()
+      allow create: if can('meetings')
         && request.resource.data.keys().hasOnly(['title', 'date', 'time', 'notes', 'createdAt', 'updatedAt', 'audioUrl', 'audioPath',
              'status', 'audioName', 'audioMime', 'audioSize', 'duration', 'error', 'summary', 'keyPoints', 'actionItems', 'transcript',
              'progress', 'parts', 'fileName', 'fileUri', 'doneAt', 'people', 'summaryDone'])
         && validMeeting(request.resource.data);
-      allow update: if isEditor()
+      allow update: if can('meetings')
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'date', 'time', 'notes', 'updatedAt', 'audioUrl', 'audioPath', 'people'])
         && validMeeting(request.resource.data);
     }
@@ -138,8 +152,8 @@ service cloud.firestore {
 
     // Music tab: songs and their stage (0 Idea ... 6 DONE). Team only.
     match /songs/{songId} {
-      allow read, delete: if isEditor();
-      allow create, update: if isEditor()
+      allow read, delete: if can('music');
+      allow create, update: if can('music')
         && request.resource.data.keys().hasOnly(['title', 'stage', 'order', 'createdAt', 'updatedAt', 'notes', 'todos'])
         && request.resource.data.title is string
         && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 120
@@ -152,8 +166,8 @@ service cloud.firestore {
 
     // Music tab: uploaded song versions (the audio lives in Firebase Storage under songs/).
     match /songFiles/{fileId} {
-      allow read, delete: if isEditor();
-      allow create: if isEditor()
+      allow read, delete: if can('music');
+      allow create: if can('music')
         && request.resource.data.keys().hasOnly(['songId', 'v', 'name', 'path', 'url', 'size', 'duration', 'peaks', 'createdAt', 'by'])
         && request.resource.data.songId is string
         && request.resource.data.v is int && request.resource.data.v > 0
@@ -164,8 +178,8 @@ service cloud.firestore {
 
     // Vlogs tab: one card per vlog with a thumbnail (in Storage under vlogs/), a video link and an edit stage.
     match /vlogs/{vlogId} {
-      allow read, delete: if isMember();
-      allow create, update: if isMember()
+      allow read, delete: if can('vlogs');
+      allow create, update: if can('vlogs')
         && request.resource.data.keys().hasOnly(['title', 'stage', 'revs', 'order', 'link', 'thumb', 'thumbPath', 'notes', 'editor', 'story', 'createdAt', 'updatedAt'])
         && request.resource.data.title is string
         && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 120
@@ -182,8 +196,8 @@ service cloud.firestore {
 
     // Header photo carousel: small photos the team uploads (files live in Storage under photos/).
     match /headerPhotos/{photoId} {
-      allow read, delete: if isEditor();
-      allow create: if isEditor()
+      allow read, delete: if isMember();
+      allow create: if isMember()
         && request.resource.data.keys().hasOnly(['path', 'url', 'w', 'h', 'createdAt', 'by'])
         && request.resource.data.path is string && request.resource.data.path.matches('^photos/.+')
         && request.resource.data.url is string && request.resource.data.url.matches('^https://firebasestorage[.]googleapis[.]com/.+');

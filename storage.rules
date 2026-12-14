@@ -9,34 +9,32 @@ service firebase.storage {
         && request.auth.token.email.lower() in
            firestore.get(/databases/(default)/documents/config/editors).data.emails;
     }
-    // Vlog-only team members (Ryan) can use vlog thumbnails and nothing else.
-    function isVlogOnly() {
-      return request.auth != null && request.auth.token.email.lower() in ['ryanmillercreate@gmail.com'];
-    }
-    function isEditor() {
-      return isMember() && !isVlogOnly();
+    // Each tab's files follow who can open that tab (access/tabs in Firestore, picked by Chase in Settings).
+    function can(tab) {
+      return (request.auth != null && request.auth.token.email_verified == true && request.auth.token.email.lower() == 'chasynmusic@gmail.com')
+        || (isMember() && request.auth.token.email.lower() in firestore.get(/databases/(default)/documents/access/tabs).data.get(tab, []));
     }
     match /photos/{file} {
-      allow read, delete: if isEditor();
-      allow create: if isEditor()
+      allow read, delete: if isMember();
+      allow create: if isMember()
         && request.resource.size < 2 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
     }
     match /vlogs/{vlogId}/{file} {
-      allow read, delete: if isMember();
-      allow create: if isMember()
+      allow read, delete: if can('vlogs');
+      allow create: if can('vlogs')
         && request.resource.size < 3 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
     }
     match /meetings/{meetId}/{file} {
-      allow read, delete: if isEditor();
-      allow create: if isEditor()
+      allow read, delete: if can('meetings');
+      allow create: if can('meetings')
         && request.resource.size < 1024 * 1024 * 1024
         && request.resource.contentType.matches('(audio|video)/.*');
     }
     match /songs/{songId}/{file} {
-      allow read, delete: if isEditor();
-      allow create: if isEditor()
+      allow read, delete: if can('music');
+      allow create: if can('music')
         && request.resource.size < 300 * 1024 * 1024
         && request.resource.contentType.matches('audio/.*');
     }

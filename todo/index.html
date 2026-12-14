@@ -374,7 +374,8 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select:
 body.tabbed[data-tab="music"] .grid { display: none; }
 body:not([data-tab="music"]) .music { display: none; }
 body.tabbed[data-tab="vlogs"] .grid { display: none; }
-body.vlog-only .grid, body.vlog-only #tabs button:not([data-tab="vlogs"]), body.vlog-only .status, body.vlog-only #count { display: none !important; }
+body.no-todo .grid > .col, body.no-todo #tabs button[data-tab="todo"], body.no-todo .status, body.no-todo #count { display: none !important; }
+body.no-todo .tabs button[data-tab="mail"]:not([hidden]) { display: inline-block; }
 body:not([data-tab="vlogs"]) .vlogs-sec { display: none; }
 body.tabbed[data-tab="calendar"] .grid { display: none; }
 body.tabbed[data-tab="roadmap"] .grid { display: none; }
@@ -1363,6 +1364,37 @@ body.is-dragging .gap-add, .item.done .gap-add { display: none; }
 .wg-copy:disabled { opacity: .55; cursor: default; }
 .wg-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .wg-msg { font-size: 13px; color: var(--muted); }
+/* ---------- Settings (Chase only): who can see each tab ---------- */
+.set-btn { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--sheet); color: var(--muted); cursor: pointer; transition: color .15s, border-color .15s, transform .3s cubic-bezier(.3, 1.4, .5, 1); }
+.set-btn:hover, .set-btn[aria-expanded="true"] { color: var(--ink); border-color: var(--accent); }
+.set-btn[aria-expanded="true"] { transform: rotate(60deg); }
+.set-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.set-pop { position: absolute; z-index: 65; width: min(380px, calc(100vw - 16px)); max-height: calc(100vh - 90px); overflow-y: auto; padding: 14px 14px 10px; border-radius: 16px;
+  background: var(--sheet); border: 1px solid var(--line); box-shadow: 0 18px 48px rgba(0,0,0,.35), 0 2px 6px rgba(0,0,0,.2); animation: pick-in .28s cubic-bezier(.3, 1.4, .5, 1) both; transform-origin: 100% 0; }
+.set-pop.closing { animation: pick-out .14s ease-in both; }
+.set-pop h3 { margin: 0 0 2px; font: 700 15px var(--body); color: var(--ink); }
+.set-pop .set-sub { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+.set-tab { padding: 9px 0; border-top: 1px solid var(--line); }
+.set-tab b { display: block; margin-bottom: 7px; font: 600 13px var(--body); color: var(--ink); }
+.set-people { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.set-chip { position: relative; display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border: 0; border-radius: 999px; cursor: pointer; font: 600 12.5px var(--body);
+  color: var(--pc, var(--ink)); background: color-mix(in srgb, var(--pc, var(--muted)) 18%, transparent); transition: opacity .18s ease, background .18s ease; }
+.set-chip .mn { display: inline-block; width: 0; height: 2px; margin-right: 0; border-radius: 2px; background: currentColor; transition: width .18s ease, margin .18s ease; }
+.set-chip:hover, .set-chip:focus-visible { opacity: .55; outline: none; }
+.set-chip:hover .mn, .set-chip:focus-visible .mn { width: 9px; margin-right: 6px; }
+.set-add { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; border: 1.5px dashed var(--line); border-radius: 999px; background: none; color: var(--muted); cursor: pointer; font: 500 12.5px var(--body); transition: color .15s, border-color .15s; }
+.set-add:hover, .set-add[aria-expanded="true"] { color: var(--ink); border-color: var(--accent); }
+.set-add svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.set-none { font-size: 12px; color: var(--muted); font-style: italic; }
+.set-foot { margin: 8px 0 0; padding-top: 9px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted); }
+.pick-menu .set-empty { padding: 8px 10px; font-size: 12.5px; color: var(--muted); }
+@media (hover: none) { .set-chip .mn { width: 9px; margin-right: 6px; } }   /* phones: no hover, so the minus always shows */
+.who .link-btn { white-space: nowrap; }
+.set-foot .link-btn { display: none; float: right; margin-top: -4px; font-size: 12px; }
+@media (max-width: 700px) {   /* phones: Chase's header has no room for Sign out next to the gear, so it lives in Settings */
+  .who .set-btn ~ .link-btn { display: none; }
+  .set-foot .link-btn { display: inline; }
+}
 </style>
 </head>
 <body class="readonly">
@@ -2133,10 +2165,38 @@ Script.complete();
   window.addEventListener("resize", function () { closeAssignMenu(false); });
   // who is signed in, as a team name: Ryan's account by email, everyone else by their Google name
   var EMAIL_NAME = { "ryanmillercreate@gmail.com": "Ryan" };
-  // Vlog-only team members (Ryan) see the Vlogs tab and nothing else. The database rules enforce it too.
-  var VLOG_ONLY = ["ryanmillercreate@gmail.com"];
-  function vlogOnly() { return !!user && VLOG_ONLY.indexOf(String(user.email || "").toLowerCase()) >= 0; }
-  try { if (localStorage.getItem("vlog-only") === "1") document.body.classList.add("vlog-only"); } catch (e) {}   // no flash of the to-do list while signing in
+  // Who can see each tab: Chase picks in Settings (Firestore access/tabs). The database rules enforce it too;
+  // a tab someone can't open simply never loads. Only the To-Do list needs hiding here, since tasks are public for the TV board.
+  var tabAcc = null, tabAccUnsub = null;
+  function myEmail() { return user ? String(user.email || "").toLowerCase() : ""; }
+  function noTodo() { return !!user && tabAcc !== null && myEmail() !== "chasynmusic@gmail.com" && (tabAcc.todo || []).indexOf(myEmail()) < 0; }
+  try { if (localStorage.getItem("no-todo") === "1") document.body.classList.add("no-todo"); } catch (e) {}   // no flash of the to-do list while signing in
+  function firstTab() {
+    if (mailOK) return "mail";
+    if (musicOK) return "music";
+    if (vlogOK) return "vlogs";
+    if (meetOK) return "meetings";
+    if (calOK) return "calendar";
+    if (roadOK) return "roadmap";
+    if (finOK) return "finance";
+    return "";
+  }
+  function applyAcc() {
+    var nt = noTodo();
+    document.body.classList.toggle("no-todo", nt);
+    try { if (nt) localStorage.setItem("no-todo", "1"); else localStorage.removeItem("no-todo"); } catch (e) {}
+    if (nt) { stopDivs(); stopMine(); } else if (user) { startDivs(); startMine(); }
+    updateTabs();
+    if (nt && document.body.dataset.tab === "todo") setTab("todo");
+    if (setPop) renderSettings();
+  }
+  function startAcc() {
+    if (tabAccUnsub) return;
+    tabAccUnsub = col.firestore.collection("access").doc("tabs").onSnapshot(function (d) {
+      tabAcc = (d.exists && d.data()) || {}; applyAcc();
+    }, function () { tabAcc = {}; applyAcc(); });
+  }
+  function stopAcc() { if (tabAccUnsub) { try { tabAccUnsub(); } catch (e) {} } tabAccUnsub = null; tabAcc = null; applyAcc(); }
   function whoAmI() {
     if (!user) return "";
     var em = String(user.email || "").toLowerCase();
@@ -2278,6 +2338,13 @@ Script.complete();
       var wgb = document.getElementById("cal-widget");   // iPhone widget link, tucked at the bottom of the calendar
       wgb.hidden = !(meName && CAL_API);
       if (!wgb.dataset.on) { wgb.dataset.on = "1"; wgb.addEventListener("click", openWidgetPop); }
+      if (String(user.email || "").toLowerCase() === "chasynmusic@gmail.com") {   // Settings: only Chase
+        var sb = document.createElement("button"); sb.type = "button"; sb.className = "set-btn"; sb.id = "set-btn";
+        sb.setAttribute("aria-label", "Settings"); sb.title = "Settings"; sb.setAttribute("aria-haspopup", "dialog");
+        sb.setAttribute("aria-expanded", typeof setPop !== "undefined" && setPop ? "true" : "false");
+        sb.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
+        who.appendChild(sb);
+      }
       who.appendChild(out);
     } else who.hidden = true;
     render();
@@ -2927,7 +2994,7 @@ Script.complete();
   var XICON = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8"/></svg>';
   var wideMQ = window.matchMedia("(min-width: 701px)");
   function setTab(tab) {
-    if (vlogOnly()) tab = "vlogs";
+    if (tab === "todo" && noTodo()) tab = firstTab() || "todo";
     document.body.dataset.tab = tab;
     Array.prototype.forEach.call(document.querySelectorAll("#tabs button"), function (b) {
       // On wide screens the To-Do tab also shows emails, so it stays lit for "mail" too.
@@ -2976,6 +3043,7 @@ Script.complete();
     $("fin").hidden = !finOK;
     var t = document.body.dataset.tab;
     if ((t === "music" && !musicOK) || (t === "mail" && !mailOK) || (t === "calendar" && !calOK) || (t === "roadmap" && !roadOK) || (t === "meetings" && !meetOK) || (t === "vlogs" && !vlogOK) || (t === "finance" && !finOK)) setTab("todo");
+    else if (t === "todo" && noTodo() && firstTab()) setTab("todo");   // no To-Do tab: go to the first tab they have
     document.querySelector(".wrap").classList.toggle("wide", mailOK || (musicOK && t === "music") || (calOK && t === "calendar") || (roadOK && t === "roadmap") || (meetOK && t === "meetings") || (vlogOK && t === "vlogs") || (finOK && t === "finance"));
   }
   wideMQ.addEventListener && wideMQ.addEventListener("change", function () { setTab(document.body.dataset.tab || "todo"); });
@@ -6311,15 +6379,124 @@ Script.complete();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
   });
 
+  // ---------- Settings (Chase only): who can see each tab ----------
+  var SET_TABS = [["todo", "To-Do"], ["mail", "Conversations"], ["music", "Music"], ["vlogs", "Vlogs"], ["meetings", "Meetings"], ["calendar", "Cal/Map"], ["finance", "Finances"]];
+  var setPop = null, setAddMenu = null;
+  var PLUS = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2v8M2 6h8"/></svg>';
+  function setList(tab) { return tab === "finance" ? finMembers.slice() : ((tabAcc && tabAcc[tab]) || []).slice(); }
+  function setName(em) { return Object.keys(finPeople).filter(function (n) { return String(finPeople[n]).toLowerCase() === em; })[0] || ""; }
+  function setTeam() {   // team members Chase can give tabs to, in the usual name order
+    return PEOPLE.filter(function (n) { return n !== "Chase" && finPeople[n]; }).map(function (n) { return { name: n, email: String(finPeople[n]).toLowerCase() }; });
+  }
+  function renderSettings() {
+    if (!setPop) return;
+    var h = '<h3>Settings</h3><p class="set-sub">Who can see each tab. Hover a name and click to remove them.</p>';
+    SET_TABS.forEach(function (t) {
+      var order = setTeam().map(function (p) { return p.email; });
+      var list = setList(t[0]).sort(function (a, b) { var i = order.indexOf(a), j = order.indexOf(b); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j); });
+      h += '<div class="set-tab"><b>' + t[1] + '</b><div class="set-people">';
+      if (!list.length) h += '<span class="set-none">Only you</span>';
+      list.forEach(function (em) {
+        var n = setName(em);
+        h += '<button type="button" class="set-chip"' + (n ? ' data-person="' + esc(n) + '"' : '') + ' data-tab="' + t[0] + '" data-em="' + esc(em) + '" title="Remove ' + esc(n || em) + ' from ' + t[1] + '"><span class="mn"></span>' + esc(n || em) + '</button>';
+      });
+      h += '<button type="button" class="set-add" data-tab="' + t[0] + '" aria-haspopup="menu" aria-expanded="false">' + PLUS + 'Add person</button></div></div>';
+    });
+    h += '<p class="set-foot">You can always see every tab.<button type="button" class="link-btn set-out">Sign out</button></p>';
+    setPop.innerHTML = h;
+  }
+  function placeSettings() {
+    var b = $("set-btn"); if (!setPop || !b) return;
+    var r = b.getBoundingClientRect(), w = setPop.offsetWidth;
+    setPop.style.top = (r.bottom + 10 + window.scrollY) + "px";
+    setPop.style.left = Math.max(8, Math.min(r.right - w, document.documentElement.clientWidth - w - 8)) + window.scrollX + "px";
+  }
+  function openSettings() {
+    if (setPop) return;
+    setPop = document.createElement("div"); setPop.className = "set-pop"; setPop.setAttribute("role", "dialog"); setPop.setAttribute("aria-label", "Settings");
+    document.body.appendChild(setPop); renderSettings(); placeSettings();
+    var b = $("set-btn"); if (b) b.setAttribute("aria-expanded", "true");
+  }
+  function closeAddMenu() { if (setAddMenu) { setAddMenu.el.remove(); setAddMenu.btn.setAttribute("aria-expanded", "false"); setAddMenu = null; } }
+  function closeSettings(anim) {
+    closeAddMenu();
+    if (!setPop) return;
+    var el = setPop; setPop = null;
+    var b = $("set-btn"); if (b) b.setAttribute("aria-expanded", "false");
+    if (anim === false) el.remove(); else { el.classList.add("closing"); setTimeout(function () { el.remove(); }, 140); }
+  }
+  function saveTab(tab, list, what) {
+    list = list.filter(function (e, i) { return e && list.indexOf(e) === i; });
+    var p = tab === "finance"
+      ? col.firestore.collection("finance").doc("access").set({ emails: list, updatedAt: Date.now() })
+      : col.firestore.collection("access").doc("tabs").set((function () { var o = { updatedAt: Date.now() }; o[tab] = list; return o; })(), { merge: true });
+    if (tab === "finance") finMembers = list; else { tabAcc = Object.assign({}, tabAcc || {}); tabAcc[tab] = list; }
+    renderSettings();
+    toast(what);
+    p.catch(function () { toast("Couldn't save that. Check your connection and try again."); });
+  }
+  function openAddMenu(btn) {
+    var tab = btn.dataset.tab, have = setList(tab);
+    closeAddMenu();
+    var el = document.createElement("div"); el.className = "pick-menu"; el.setAttribute("role", "menu"); el.setAttribute("aria-label", "Add person");
+    var left = setTeam().filter(function (p) { return have.indexOf(p.email) < 0; });
+    if (!left.length) el.innerHTML = '<div class="set-empty">Everyone already has it</div>';
+    left.forEach(function (p, i) {
+      var b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "menuitem");
+      b.dataset.person = p.name; b.dataset.em = p.email; b.style.animationDelay = (i * 22) + "ms";
+      b.innerHTML = '<i></i><span></span>'; b.querySelector("span").textContent = p.name;
+      el.appendChild(b);
+    });
+    document.body.appendChild(el);
+    var r = btn.getBoundingClientRect(), h = el.offsetHeight, w = el.offsetWidth;
+    var below = r.bottom + 8 + h < window.innerHeight || r.top - 8 - h < 0;
+    el.style.top = (below ? r.bottom + 8 : r.top - 8 - h) + window.scrollY + "px";
+    el.style.left = Math.max(8, Math.min(r.left, document.documentElement.clientWidth - w - 8)) + window.scrollX + "px";
+    el.style.transformOrigin = "20px " + (below ? "0" : "100%");
+    if (!below) el.classList.add("up");
+    btn.setAttribute("aria-expanded", "true");
+    setAddMenu = { el: el, btn: btn, tab: tab };
+    var first = el.querySelector("button"); if (first) first.focus({ preventScroll: true });
+  }
+  document.addEventListener("click", function (e) {
+    if (e.target.closest("#set-btn")) { if (setPop) closeSettings(); else openSettings(); return; }
+    if (setAddMenu) {
+      var pick = e.target.closest(".pick-menu button");
+      if (pick && setAddMenu.el.contains(pick)) {
+        var tab = setAddMenu.tab, label = SET_TABS.filter(function (t) { return t[0] === tab; })[0][1];
+        closeAddMenu();
+        saveTab(tab, setList(tab).concat([pick.dataset.em]), pick.dataset.person + " can now see " + label + ".");
+        return;
+      }
+      if (!e.target.closest(".pick-menu")) { var same = e.target.closest(".set-add") === setAddMenu.btn; closeAddMenu(); if (same) return; }
+      else return;
+    }
+    if (!setPop) return;
+    if (e.target.closest(".set-out")) { closeSettings(false); auth.signOut(); return; }
+    var add = e.target.closest(".set-add");
+    if (add && setPop.contains(add)) { openAddMenu(add); return; }
+    var chip = e.target.closest(".set-chip");
+    if (chip && setPop.contains(chip)) {
+      var t = chip.dataset.tab, em = chip.dataset.em, lab = SET_TABS.filter(function (x) { return x[0] === t; })[0][1];
+      saveTab(t, setList(t).filter(function (x) { return x !== em; }), (setName(em) || em) + " can no longer see " + lab + ".");
+      return;
+    }
+    if (!setPop.contains(e.target)) closeSettings();
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape") return;
+    if (setAddMenu) { var b = setAddMenu.btn; closeAddMenu(); b.focus(); return; }
+    if (setPop) { closeSettings(); var s = $("set-btn"); if (s) s.focus(); }
+  });
+  window.addEventListener("resize", function () { closeAddMenu(); placeSettings(); });
+
   auth.onAuthStateChanged(function (u) {
     user = u;
     canEdit = !!u;   // the database rules have the final say; a refused write shows a message
     setEditMode();
     if (loaded) render();   // your own list moves to the top once we know who you are
-    var vo = vlogOnly();
-    document.body.classList.toggle("vlog-only", vo);
-    try { if (vo) localStorage.setItem("vlog-only", "1"); else localStorage.removeItem("vlog-only"); } catch (e) {}
-    if (vo) { stopDivs(); stopMine(); stopMail(); stopMusic(); stopCal(); stopRoad(); stopMeet(); stopPhotos(); stopFin(); startVlogs(); setTab("vlogs"); return; }
+    closeSettings(false);
+    if (u) startAcc(); else stopAcc();
     if (u) startDivs(); else stopDivs();
     stopMine(); if (u) startMine();
     if (u) { startMail(); startMusic(); startVlogs(); startCal(); startRoad(); startMeet(); startPhotos(); startFin(); } else { stopMail(); stopMusic(); stopVlogs(); stopCal(); stopRoad(); stopMeet(); stopPhotos(); stopFin(); }
