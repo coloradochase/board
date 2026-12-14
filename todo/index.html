@@ -794,9 +794,9 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
 .sx-up.on { opacity: 1; color: var(--accent); cursor: default; background: none; }
 .sx-up.pop svg { animation: sxUpPop .4s ease; }
 @keyframes sxUpPop { 0% { transform: scale(.4); } 60% { transform: scale(1.25); } 100% { transform: scale(1); } }
-.sx-new { border: 0; border-bottom: 1px dashed var(--line); background: none; color: var(--ink); font: 13.5px var(--body); padding: 5px 2px; }
+.sx-new { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--ink); font: 14.5px var(--body); padding: 9px 11px; margin-top: 2px; }
 .sx-new::placeholder { color: var(--muted); }
-.sx-new:focus { outline: none; border-bottom-color: var(--accent); }
+.sx-new:focus { outline: none; border-color: var(--accent); }
 .sx-item.marked .sx-check { border-color: var(--fc); }
 .sx-item.marked.done .sx-check { background: var(--fc); border-color: var(--fc); }
 .sx-flag { flex: none; display: inline-flex; align-items: center; gap: 4px; border: 0; border-radius: 999px; padding: 2px 8px 2px 6px; background: color-mix(in srgb, var(--fc) 22%, transparent); color: var(--ink); font: 600 11px var(--mono); font-variant-numeric: tabular-nums; cursor: pointer; transition: transform .12s, background .15s; }
@@ -852,7 +852,7 @@ body.moving-song, body.moving-song * { cursor: grabbing !important; user-select:
 .sa-name b { font: 700 11px var(--mono); color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: 1px 5px; margin-right: 6px; letter-spacing: .04em; }
 .sa-time { font: 500 11px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
 .sa-head .sa-up { border-style: solid; padding: 4px 10px; }
-.sa-wave { display: block; width: 100%; height: 56px; cursor: pointer; touch-action: none; border-radius: 6px; }
+.sa-wave { display: block; width: 100%; height: 76px; cursor: pointer; touch-action: none; border-radius: 6px; }
 .sa-wave:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sa-bar { height: 4px; border-radius: 99px; background: var(--bg); overflow: hidden; }
 .sa-bar i { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width .2s; }
@@ -1422,7 +1422,32 @@ body.share-music .status, body.share-music #no-tabs, body.share-music #song-adde
 body.share-music .song-del, body.share-music .song-grip, body.share-music .song-confirm, body.share-music .sx-up, body.share-music .sx-mark, body.share-music .sx-x,
 body.share-music .sa-up, body.share-music .sx-new { display: none !important; }
 body.share-music .stage-range, body.share-music .stage-labels, body.share-music .sx-check { pointer-events: none; }
-body.share-music .sx-notes:placeholder-shown { display: none; }
+
+/* ---------- Music: bigger to-dos, full screen song ---------- */
+.song .sx-item { min-height: 34px; }
+.song .sx-text { font-size: 15.5px; }
+.song .sx-check { width: 18px; height: 18px; }
+.song-fs { flex: none; }
+.song-fs svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+body.song-full-open { overflow: hidden; }
+.song.full { position: fixed; inset: 0; z-index: 80; border-radius: 0; border: 0; overflow-y: auto; gap: 16px;
+  padding: 26px max(22px, calc((100vw - 1100px) / 2)) 40px; }
+.song.full.enter { animation: song-full-in .22s ease both; }
+@keyframes song-full-in { from { opacity: 0; transform: scale(.98); } to { opacity: 1; transform: none; } }
+.song.full .song-title { font-size: 30px; }
+.song.full .sa-head .sa-time { font-size: 14px; }
+.song.full .sa-play { transform: scale(1.25); transform-origin: left center; margin-right: 8px; }
+.song.full .sa-wave { height: 200px; }
+.sa-nudge { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.sa-nudge button { height: 34px; min-width: 54px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--sheet); color: var(--ink); font: 600 13px var(--mono); cursor: pointer; }
+.sa-nudge button:hover { border-color: var(--accent); }
+.sa-pos { min-width: 92px; text-align: center; font: 700 22px var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
+.song.full .sx-item { min-height: 50px; gap: 12px; }
+.song.full .sx-text { font-size: 20px; }
+.song.full .sx-check { width: 24px; height: 24px; border-radius: 6px; }
+.song.full .sx-flag { font-size: 14px; padding: 4px 11px 4px 8px; }
+.song.full .sx-new { font-size: 19px; padding: 14px 16px; border-radius: 12px; }
+.song.full .sx-lab { font-size: 13px; }
 .pick-menu .set-empty { padding: 8px 10px; font-size: 12.5px; color: var(--muted); }
 @media (hover: none) { .set-chip .mn { width: 9px; margin-right: 6px; } }   /* phones: no hover, so the minus always shows */
 .who .link-btn { white-space: nowrap; }
@@ -3404,6 +3429,9 @@ Script.complete();
     t.className = "song-title"; t.rows = 1; t.maxLength = 120; t.value = sg.title || ""; t.setAttribute("aria-label", "Song title");
     if (SHARE) t.readOnly = true;
     top.appendChild(t);
+    var fs = document.createElement("button"); fs.type = "button"; fs.className = "icon-btn song-fs";
+    fs.setAttribute("aria-label", songFull === sg.id ? "Exit full screen" : "Full screen"); fs.title = songFull === sg.id ? "Exit full screen (Esc)" : "Full screen";
+    fs.innerHTML = songFull === sg.id ? FS_OUT : FS_IN;
     if (songConfirm === sg.id) {
       var cf = document.createElement("div"); cf.className = "song-confirm";
       cf.innerHTML = '<span>Delete?</span><button class="yes" type="button">Delete</button><button class="no" type="button">Keep</button>';
@@ -3412,7 +3440,9 @@ Script.complete();
       var del = document.createElement("button"); del.type = "button"; del.className = "icon-btn song-del"; del.setAttribute("aria-label", "Delete song"); del.innerHTML = TRASH;
       top.appendChild(del);
     }
+    top.appendChild(fs);
     card.appendChild(top);
+    if (songFull === sg.id) card.classList.add("full");
     var st = document.createElement("div"); st.className = "song-stage"; st.innerHTML = "<b></b><span></span>";
     card.appendChild(st);
     var r = document.createElement("input");
@@ -3432,6 +3462,14 @@ Script.complete();
     return card;
   }
   var CHECK = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2 5 8.5l4.5-5"/></svg>';
+  var songFull = null;   // id of the song shown full screen
+  var FS_IN = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg>';
+  var FS_OUT = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg>';
+  function setFull(id) {
+    songFull = id; document.body.classList.toggle("song-full-open", !!id);
+    renderSongs();
+    if (id) { var c = songsBox.querySelector('.song[data-id="' + id + '"]'); if (c) { c.scrollTop = 0; c.classList.add("enter"); setTimeout(function () { c.classList.remove("enter"); }, 260); var b = c.querySelector(".song-fs"); if (b) b.focus({ preventScroll: true }); } }
+  }
   function songExtraEl(sg) {
     var wrap = document.createElement("div"); wrap.className = "song-extra";
     var todos = Array.isArray(sg.todos) ? sg.todos : [], done = todos.filter(function (x) { return x.d; }).length;
@@ -3451,13 +3489,10 @@ Script.complete();
       list.appendChild(row);
     });
     wrap.appendChild(list);
-    if (canEdit) {
-      var nw = document.createElement("input"); nw.className = "sx-new"; nw.type = "text"; nw.maxLength = 200; nw.placeholder = "+ Add a to-do"; nw.dataset.k = "new"; nw.setAttribute("aria-label", "Add a to-do for this song");
+    if (canEdit) {   // always-there add box: Enter pins the to-do where the playhead is
+      var nw = document.createElement("input"); nw.className = "sx-new"; nw.type = "text"; nw.maxLength = 200; nw.placeholder = addHint(sg.id); nw.dataset.k = "new"; nw.setAttribute("aria-label", "Add a to-do for this song");
       wrap.appendChild(nw);
     }
-    var notes = document.createElement("textarea"); notes.className = "sx-notes"; notes.rows = 1; notes.maxLength = 5000; notes.placeholder = "Notes…"; notes.dataset.k = "notes";
-    notes.value = sg.notes || ""; notes.setAttribute("aria-label", "Notes for " + (sg.title || "song")); if (!canEdit) notes.readOnly = true;
-    wrap.appendChild(notes);
     return wrap;
   }
   // ---- send a song to-do to the main to-do list as "<to-do> on <song title>" ----
@@ -3500,6 +3535,8 @@ Script.complete();
   var markPick = null, markPop = null;
   function markColor(c) { return "hsl(" + Math.round((c * 137.508 + 18) % 360) + " 78% 60%)"; }
   function nextMarkColor(todos) { return todos.reduce(function (mx, x) { return x.m != null ? Math.max(mx, (x.c || 0) + 1) : mx; }, 1); }
+  function addHint(songId) { var lm = liveMark(songId); return lm ? "+ Add a to-do at " + mmssT(lm.m) : "+ Add a to-do"; }
+  function mmssT(t) { t = Math.max(0, t || 0); var m = Math.floor(t / 60), sec = t - m * 60; return m + ":" + (sec < 10 ? "0" : "") + sec.toFixed(1); }
   function liveMark(songId) {   // where this song is right now, if it has been played
     var f = playingFile && fileById(playingFile);
     if (!f || f.songId !== songId || (!songAudio.currentTime && songAudio.paused)) return null;
@@ -4426,6 +4463,13 @@ Script.complete();
       var cv = document.createElement("canvas"); cv.className = "sa-wave"; cv.dataset.file = cur.id; cv.tabIndex = 0;
       cv.setAttribute("role", "slider"); cv.setAttribute("aria-label", "Seek in v" + cur.v); cv.setAttribute("aria-valuemin", "0"); cv.setAttribute("aria-valuemax", String(Math.round(cur.duration || 0)));
       wrap.appendChild(cv);
+      if (songFull === sg.id) {   // full screen: exact playhead and fine nudges
+        var nd = document.createElement("div"); nd.className = "sa-nudge";
+        nd.innerHTML = '<button type="button" data-n="-5">−5s</button><button type="button" data-n="-1">−1s</button><button type="button" data-n="-0.1">−0.1s</button>' +
+          '<span class="sa-pos">' + mmssT(playingFile === cur.id ? songAudio.currentTime : 0) + '</span>' +
+          '<button type="button" data-n="0.1">+0.1s</button><button type="button" data-n="1">+1s</button><button type="button" data-n="5">+5s</button>';
+        wrap.appendChild(nd);
+      }
       if (markPick && markPick.id === sg.id) { var ph = document.createElement("div"); ph.className = "sa-pickhint"; ph.textContent = "Tap the waveform where this to-do belongs. Esc cancels."; wrap.appendChild(ph); }
       if (vs.length > 1) {
         var open = !!songVersOpen[sg.id];
@@ -4490,6 +4534,15 @@ Script.complete();
     });
     ctx.globalAlpha = 1;
     if (prog > 0) { ctx.fillStyle = accent; ctx.fillRect(Math.min(w - 2, prog * w), 0, 2, h); }
+    if (hov >= 0 && f.duration && cv.closest(".song.full")) {   // full screen: time under the pointer
+      var lab = mmssT(hov * f.duration), lx = hov * w;
+      ctx.font = "600 12px " + (css.getPropertyValue("--mono").trim() || "monospace");
+      var tw = ctx.measureText(lab).width + 12, bx = Math.max(0, Math.min(w - tw, lx - tw / 2));
+      ctx.fillStyle = css.getPropertyValue("--ink").trim(); ctx.globalAlpha = .9;
+      if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(bx, h - 22, tw, 20, 6); ctx.fill(); } else ctx.fillRect(bx, h - 22, tw, 20);
+      ctx.globalAlpha = 1; ctx.fillStyle = css.getPropertyValue("--sheet").trim(); ctx.fillText(lab, bx + 6, h - 8);
+      ctx.fillStyle = css.getPropertyValue("--ink").trim(); ctx.fillRect(lx - .5, 0, 1, h - 22);
+    }
   }
   function drawAllWaves() { Array.prototype.forEach.call(document.querySelectorAll("#songs .sa-wave"), drawWave); }
   function refreshPlayer() {   // light update while playing: wave progress, times, play buttons
@@ -4499,7 +4552,10 @@ Script.complete();
       var mine = playingFile === f.id, playing = mine && !songAudio.paused;
       var pb = card.querySelector(".sa-play");
       if (pb.dataset.p !== String(playing)) { pb.dataset.p = String(playing); pb.innerHTML = playing ? PAUSE : PLAY; pb.setAttribute("aria-label", playing ? "Pause" : "Play"); }
-      card.querySelector(".sa-time").textContent = (mine ? mmss(songAudio.currentTime) : "0:00") + " / " + mmss(f.duration);
+      var full = card.classList.contains("full"), tf = full ? mmssT : mmss;
+      card.querySelector(".sa-time").textContent = (mine ? tf(songAudio.currentTime) : tf(0)) + " / " + mmss(f.duration);
+      var pos = card.querySelector(".sa-pos"); if (pos) pos.textContent = mmssT(mine ? songAudio.currentTime : 0);
+      var nw = card.querySelector(".sx-new"); if (nw) nw.placeholder = addHint(card.dataset.id);
       cv.setAttribute("aria-valuenow", String(Math.round(mine ? songAudio.currentTime : 0)));
       drawWave(cv);
     });
@@ -4510,7 +4566,10 @@ Script.complete();
   ["pause", "ended", "seeked", "loadedmetadata"].forEach(function (ev) { songAudio.addEventListener(ev, refreshPlayer); });
   songAudio.addEventListener("error", function () { if (playingFile) setStatus("Couldn't play that file.", true); });
   window.addEventListener("resize", function () { if (document.body.dataset.tab === "music") drawAllWaves(); });
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && markPick) { markPick = null; renderSongs(); } });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && markPick) { markPick = null; renderSongs(); return; }
+    if (e.key === "Escape" && songFull && !(e.target.classList && e.target.classList.contains("sx-text"))) setFull(null);
+  });
   function loadFile(f) {
     if (playingFile !== f.id) { songAudio.src = f.url; playingFile = f.id; }
   }
@@ -4554,7 +4613,8 @@ Script.complete();
     var f = fileById(cv.dataset.file); if (!f) return;
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
       e.preventDefault(); loadFile(f);
-      var t = (playingFile === f.id ? songAudio.currentTime : 0) + (e.key === "ArrowRight" ? 5 : -5);
+      var step = cv.closest(".song.full") ? (e.shiftKey ? 0.1 : 1) : 5;   // full screen: 1s, Shift for a tenth
+      var t = (playingFile === f.id ? songAudio.currentTime : 0) + (e.key === "ArrowRight" ? step : -step);
       seekTo(f, t / (f.duration || 1), !songAudio.paused);
     }
     if (e.key === " " || e.key === "Enter") { e.preventDefault(); togglePlay(f); }
@@ -4567,6 +4627,9 @@ Script.complete();
     var card = e.target.closest(".song"); if (!card) return;
     var id = card.dataset.id;
     if (e.target.closest(".sa-up")) { pickSong(id); return; }
+    if (e.target.closest(".song-fs")) { setFull(songFull === id ? null : id); return; }
+    var nb = e.target.closest(".sa-nudge button");
+    if (nb) { var nf = shownVersion(id); if (nf) { loadFile(nf); var nt = Math.max(0, (playingFile === nf.id ? songAudio.currentTime : 0) + parseFloat(nb.dataset.n)); seekTo(nf, nt / (songAudio.duration || nf.duration || 1), !songAudio.paused); } return; }
     if (e.target.closest(".sa-play")) { var cur = shownVersion(id); if (cur) togglePlay(cur); return; }
     if (e.target.closest(".sa-vt")) {
       songVersOpen[id] = !songVersOpen[id];
