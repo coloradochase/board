@@ -23,7 +23,7 @@ service cloud.firestore {
         && d.order is number
         && (!('notes' in d) || (d.notes is string && d.notes.size() <= 5000))
         && (!('priority' in d) || d.priority == 'urgent')
-        && (!('assignee' in d) || d.assignee in ['Becca', 'Sam', 'Carson', 'Chase', 'Ryan']);
+        && (!('assignee' in d) || d.assignee in ['Becca', 'Sam', 'Carson', 'Chase', 'Ryan', 'Claude Duet']);
     }
 
     match /tasks/{taskId} {
@@ -41,7 +41,7 @@ service cloud.firestore {
         && d.order is number
         && (!('notes' in d) || (d.notes is string && d.notes.size() <= 5000))
         && (!('priority' in d) || d.priority == 'urgent')
-        && (!('assignee' in d) || d.assignee in ['Becca', 'Sam', 'Carson', 'Chase', 'Ryan']);
+        && (!('assignee' in d) || d.assignee in ['Becca', 'Sam', 'Carson', 'Chase', 'Ryan', 'Claude Duet']);
     }
     match /personalTasks/{taskId} {
       allow read, delete: if isEditor() && resource.data.owner == request.auth.token.email.lower();
@@ -57,7 +57,7 @@ service cloud.firestore {
         && request.resource.data.title is string && request.resource.data.title.size() <= 80
         && request.resource.data.color is string && request.resource.data.color.matches('^#[0-9a-fA-F]{6}$')
         && request.resource.data.order is number
-        && (!('assignee' in request.resource.data) || request.resource.data.assignee in ['Becca', 'Sam', 'Carson', 'Chase', 'Ryan']);
+        && (!('assignee' in request.resource.data) || request.resource.data.assignee in ['Becca', 'Sam', 'Carson', 'Chase', 'Ryan', 'Claude Duet']);
     }
 
     // Email cards: team only. Only the Email Sync script (running as the

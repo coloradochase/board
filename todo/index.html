@@ -1965,7 +1965,7 @@ Script.complete();
   var GRIP = '<svg viewBox="0 0 12 18" aria-hidden="true"><circle cx="3" cy="3" r="1.5"/><circle cx="9" cy="3" r="1.5"/><circle cx="3" cy="9" r="1.5"/><circle cx="9" cy="9" r="1.5"/><circle cx="3" cy="15" r="1.5"/><circle cx="9" cy="15" r="1.5"/></svg>';
   var TICK = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7.5l2.6 2.5L11 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var FLAG = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 13V1.8M3 2h7.5l-1.6 2.6L10.5 7.2H3"/></svg>';
-  var PEOPLE = ["Chase", "Becca", "Sam", "Carson", "Ryan"];
+  var PEOPLE = ["Chase", "Becca", "Sam", "Carson", "Ryan", "Claude Duet"];   // Claude Duet: tasks you hand to your Claude agent (assigned by hand, no AI here)
   var PERSON_SET = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.2" r="2.6"/><path d="M3 13.5c.6-2.6 2.6-4 5-4s4.4 1.4 5 4"/></svg>';   // assigned: same person, no plus
   var PERSON = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="5.2" r="2.6"/><path d="M2 13.5c.6-2.6 2.6-4 5-4 1 0 1.9.2 2.6.7M12.5 9.5v4M10.5 11.5h4"/></svg>';
   var NOTE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h7l3 3v8H3z"/><path d="M5.5 8h5M5.5 10.5h3.5"/></svg>';
@@ -5104,7 +5104,7 @@ Script.complete();
     return el;
   }
   // team members get their own color; everyone else a plain outline
-  var TEAM_COLOR = { Chase: "#d9692b", Becca: "#b84f92", Sam: "#2f80c9", Carson: "#2e9a68", Ryan: "#7b5bd6" };
+  var TEAM_COLOR = { Chase: "#d9692b", Becca: "#b84f92", Sam: "#2f80c9", Carson: "#2e9a68", Ryan: "#7b5bd6", "Claude Duet": "#64748b" };
   // ---------- team colors: one color per person, shared through Firestore teamColors/{name}; click your own name to change it ----------
   var COLOR_CHOICES = ["#d9692b", "#d64541", "#b84f92", "#7b5bd6", "#2f80c9", "#148a91", "#2e9a68", "#a87a0f"];
   function paintTeamColors() {
