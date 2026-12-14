@@ -3497,7 +3497,14 @@ Script.complete();
     lab.innerHTML = "<span>To-do</span><span>" + (todos.length ? done + "/" + todos.length : "") + "</span>";
     wrap.appendChild(lab);
     var list = document.createElement("div"); list.className = "sx-list";
-    todos.forEach(function (td, i) {
+    var byTime = todos.map(function (td, i) { return i; }).sort(function (a, b) {   // in song order: timed ones by time, then the rest as added
+      var ma = todos[a].m, mb = todos[b].m;
+      if (ma != null && mb != null && ma !== mb) return ma - mb;
+      if ((ma != null) !== (mb != null)) return ma != null ? -1 : 1;
+      return a - b;
+    });
+    byTime.forEach(function (i) {
+      var td = todos[i];
       var row = document.createElement("div"); row.className = "sx-item" + (td.d ? " done" : "") + (td.m != null ? " marked" : ""); row.dataset.i = i;
       if (td.m != null) row.style.setProperty("--fc", markColor(td.c));
       var tag = td.m != null ? '<button type="button" class="sx-flag' + (markPop === sg.id + ":" + i ? " pop" : "") + '" title="Play from here">' + FLAG + mmss(td.m) + '</button>'
