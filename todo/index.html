@@ -2144,9 +2144,10 @@ Script.complete();
   function renderPeople(open) {
     var box = $("people"), mine = $("people-me"), me = whoAmI();
     box.innerHTML = ""; mine.innerHTML = "";
-    // your own list goes first, above Up next; then Chase's, then everyone else's
+    // your own list goes first, above Up next; then Chase's (with the unassigned ones), then Claude Duet's, then everyone else's
+    var rank = function (p) { return p === me ? 0 : p === "Chase" ? 1 : p === "Claude Duet" ? 2 : 3; };
     var order = PEOPLE.slice().sort(function (a, b) {
-      var ra = a === me ? 0 : a === "Chase" ? 1 : 2, rb = b === me ? 0 : b === "Chase" ? 1 : 2;
+      var ra = rank(a), rb = rank(b);
       return ra - rb || PEOPLE.indexOf(a) - PEOPLE.indexOf(b);
     });
     order.forEach(function (p) {
