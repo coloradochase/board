@@ -1407,6 +1407,22 @@ body.is-dragging .gap-add, .item.done .gap-add { display: none; }
 .set-mem-msg.err { color: #e5534b; }
 .set-mem-note { margin: 0; font-size: 11.5px; color: var(--muted); }
 .no-tabs { margin: 40px auto; max-width: 420px; text-align: center; color: var(--muted); font-size: 14px; }
+/* ---------- Music share link ---------- */
+.mu-share { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mu-share-btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 14px 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--sheet);
+  color: var(--ink); font: 600 13px var(--body); cursor: pointer; transition: border-color .15s, transform .15s; }
+.mu-share-btn:hover { border-color: var(--accent); transform: translateY(-1px); }
+.mu-share-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.mu-share-btn.copied { border-color: #3fa66b; color: #3fa66b; }
+.mu-share-new { font-size: 12.5px; color: var(--muted); }
+.mu-share-new.sure { color: #e5534b; }
+.mu-share-note { font-size: 12px; color: var(--muted); }
+body.share-music .grid, body.share-music #count, body.share-music #hist, body.share-music #who, body.share-music .signin, body.share-music #tabs,
+body.share-music .status, body.share-music #no-tabs, body.share-music #song-adder, body.share-music #mu-share,
+body.share-music .song-del, body.share-music .song-grip, body.share-music .song-confirm, body.share-music .sx-up, body.share-music .sx-mark, body.share-music .sx-x,
+body.share-music .sa-up, body.share-music .sx-new { display: none !important; }
+body.share-music .stage-range, body.share-music .stage-labels, body.share-music .sx-check { pointer-events: none; }
+body.share-music .sx-notes:placeholder-shown { display: none; }
 .pick-menu .set-empty { padding: 8px 10px; font-size: 12.5px; color: var(--muted); }
 @media (hover: none) { .set-chip .mn { width: 9px; margin-right: 6px; } }   /* phones: no hover, so the minus always shows */
 .who .link-btn { white-space: nowrap; }
@@ -1535,6 +1551,11 @@ body.is-dragging .gap-add, .item.done .gap-add { display: none; }
   </div>
 
   <section class="music" id="music" aria-label="Music" hidden>
+    <div class="mu-share" id="mu-share" hidden>
+      <button type="button" class="mu-share-btn" id="mu-share-btn"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.6 9.4a3 3 0 0 0 4.2 0l2.1-2.1a3 3 0 0 0-4.2-4.2l-.9.9"/><path d="M9.4 6.6a3 3 0 0 0-4.2 0L3.1 8.7a3 3 0 0 0 4.2 4.2l.9-.9"/></svg><span>Copy share link</span></button>
+      <span class="mu-share-note">Anyone with the link can see and play this page. No sign-in.</span>
+      <button type="button" class="link-btn mu-share-new" id="mu-share-new">New link</button>
+    </div>
     <form class="adder" id="song-adder" autocomplete="off">
       <input id="new-song" type="text" placeholder="Add a song and press Enter" aria-label="New song title" maxlength="120">
       <button class="btn" type="submit">Add</button>
@@ -2189,6 +2210,9 @@ Script.complete();
   // Who can see each tab: Chase picks in Settings (Firestore access/tabs). The database rules enforce it too;
   // a tab someone can't open simply never loads. Only the To-Do list needs hiding here, since tasks are public for the TV board.
   var tabAcc = null, tabAccUnsub = null;
+  // Music share link (?music=KEY): no sign-in, read-only Music page and nothing else. The script checks the key.
+  var SHARE = (location.search.match(/[?&]music=([0-9a-f]{32})(&|$)/) || [])[1] || "";
+  if (SHARE) document.body.classList.add("share-music");
   function myEmail() { return user ? String(user.email || "").toLowerCase() : ""; }
   function noTodo() { return !!user && tabAcc !== null && myEmail() !== "chasynmusic@gmail.com" && (tabAcc.todo || []).indexOf(myEmail()) < 0; }
   try { if (localStorage.getItem("no-todo") === "1") document.body.classList.add("no-todo"); } catch (e) {}   // no flash of the to-do list while signing in
@@ -2358,6 +2382,7 @@ Script.complete();
       who.appendChild(span);
       var out = document.createElement("button"); out.className = "link-btn"; out.type = "button"; out.textContent = "Sign out";
       out.addEventListener("click", function () { auth.signOut(); });
+      $("mu-share").hidden = String(user.email || "").toLowerCase() !== "chasynmusic@gmail.com";
       var wgb = document.getElementById("cal-widget");   // iPhone widget link, tucked at the bottom of the calendar
       wgb.hidden = !(meName && CAL_API);
       if (!wgb.dataset.on) { wgb.dataset.on = "1"; wgb.addEventListener("click", openWidgetPop); }
@@ -2625,6 +2650,20 @@ Script.complete();
     var li = input.closest(".item"), t = li && find(li.dataset.id); if (!t || !canEdit) return;
     var v = input.value.replace(/\s*\n\s*/g, " ").trim();
     if (!v) { input.value = t.title; return; }
+    var sp = splitPersonal(v);
+    if (sp.personal && user && user.email) {   // renamed with "personal": the word comes out and the task moves to your private list
+      v = sp.title; input.value = v;
+      if (!t.owner) {
+        var data = {}, before = taskData(t);
+        ["title", "done", "order", "notes", "createdAt", "doneAt", "priority"].forEach(function (k) { if (t[k] !== undefined) data[k] = t[k]; });
+        data.title = v; data.owner = String(user.email).toLowerCase(); data.assignee = whoAmI() || "Chase";
+        var nref = pcol().doc();
+        var redo = { type: "many", ops: [{ type: "delete", id: t.id }, { type: "create", id: nref.id, data: data }] };
+        remember({ label: "make “" + v.slice(0, 40) + "” personal", undo: { type: "many", ops: [{ type: "delete", id: nref.id }, { type: "create", id: t.id, data: before }] }, redo: redo });
+        runOp(redo);
+        return;
+      }
+    }
     input.value = v;
     if (v !== t.title) write(t.id, { title: v });
   }
@@ -3363,6 +3402,7 @@ Script.complete();
     }
     var t = document.createElement("textarea");
     t.className = "song-title"; t.rows = 1; t.maxLength = 120; t.value = sg.title || ""; t.setAttribute("aria-label", "Song title");
+    if (SHARE) t.readOnly = true;
     top.appendChild(t);
     if (songConfirm === sg.id) {
       var cf = document.createElement("div"); cf.className = "song-confirm";
@@ -6403,6 +6443,51 @@ Script.complete();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
   });
 
+  // ---------- Music share link ----------
+  var shareStarted = false, shareKey = "";
+  function startShare() {
+    if (shareStarted) return; shareStarted = true;
+    document.title = "Chasyn Music";
+    $("music").hidden = false; document.body.classList.add("tabbed"); document.body.dataset.tab = "music";
+    $("songs-empty").hidden = false; $("songs-empty").textContent = "Loading songs…";
+    fetch(CAL_API, { method: "POST", body: JSON.stringify({ action: "musicShare", key: SHARE }) }).then(function (r) { return r.json(); }).then(function (r) {
+      if (!r || !r.ok) { $("songs-empty").textContent = (r && r.error) || "This link isn't working right now."; return; }
+      songs = r.songs || []; songFiles = r.files || []; musicOK = true;
+      updateTabs(); document.body.dataset.tab = "music"; renderSongs();
+      if (!songs.length) $("songs-empty").textContent = "No songs yet.";
+    }, function () { $("songs-empty").textContent = "Couldn't load the songs. Check your connection and reload."; });
+  }
+  function shareUrl(k) { return location.origin + location.pathname + "?music=" + k; }
+  function copyShare(fresh) {
+    var btn = $("mu-share-btn"), lab = btn.querySelector("span");
+    var linkP = (!fresh && shareKey ? Promise.resolve(shareKey) : calPost({ action: fresh ? "musicLinkReset" : "musicLink" }).then(function (r) {
+      if (!r || !r.ok) throw new Error((r && r.error) || "Couldn't make the link.");
+      shareKey = r.key; return r.key;
+    })).then(shareUrl);
+    var copied;
+    if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {   // keeps the click's permission while the link loads (Safari)
+      copied = navigator.clipboard.write([new ClipboardItem({ "text/plain": linkP.then(function (u) { return new Blob([u], { type: "text/plain" }); }) })]).then(function () { return linkP; });
+    } else copied = linkP.then(function (u) { return navigator.clipboard.writeText(u).then(function () { return u; }); });
+    copied.then(function () {
+      btn.classList.add("copied"); lab.textContent = fresh ? "New link copied" : "Link copied";
+      toast(fresh ? "New link copied. The old link no longer works." : "Link copied. Paste it anywhere to share.");
+      setTimeout(function () { btn.classList.remove("copied"); lab.textContent = "Copy share link"; }, 2200);
+    }, function (e) {
+      linkP.then(function (u) { window.prompt("Copy this link:", u); }, function () { toast((e && e.message) || "Couldn't make the link. Try again."); });
+    });
+  }
+  $("mu-share-btn").addEventListener("click", function () { copyShare(false); });
+  $("mu-share-new").addEventListener("click", function () {
+    var b = $("mu-share-new");
+    if (!b.classList.contains("sure")) {
+      b.classList.add("sure"); b.textContent = "Old link stops working. Click again";
+      setTimeout(function () { b.classList.remove("sure"); b.textContent = "New link"; }, 4000);
+      return;
+    }
+    b.classList.remove("sure"); b.textContent = "New link";
+    copyShare(true);
+  });
+
   // ---------- Settings (Chase only): who can see each tab ----------
   var SET_TABS = [["todo", "To-Do"], ["mail", "Conversations"], ["music", "Music"], ["vlogs", "Vlogs"], ["meetings", "Meetings"], ["calendar", "Cal/Map"], ["finance", "Finances"]];
   var setPop = null, setAddMenu = null, setMemOpen = false;
@@ -6541,6 +6626,7 @@ Script.complete();
   });
 
   auth.onAuthStateChanged(function (u) {
+    if (SHARE) { startShare(); return; }   // shared Music link: ignore sign-in entirely
     user = u;
     canEdit = !!u;   // the database rules have the final say; a refused write shows a message
     setEditMode();

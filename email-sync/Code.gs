@@ -165,6 +165,24 @@ function addTeamMember() {
   Logger.log('Editors: ' + list.length + ' accounts. TEAM: ' + props.getProperty('TEAM'));
 }
 
+// ---------- Music share link: anyone with the link sees the Music page (read-only), no Google account ----------
+// The key lives only in Script Property MUSIC_SHARE. "New link" makes a new key, so old links stop working.
+function musicShareKey(fresh) {
+  var props = PropertiesService.getScriptProperties(), k = props.getProperty('MUSIC_SHARE') || '';
+  if (fresh || !/^[0-9a-f]{32}$/.test(k)) {
+    k = Utilities.getUuid().replace(/-/g, '').toLowerCase();
+    props.setProperty('MUSIC_SHARE', k);
+  }
+  return k;
+}
+function musicShare(key) {
+  var k = PropertiesService.getScriptProperties().getProperty('MUSIC_SHARE') || '';
+  if (!/^[0-9a-f]{32}$/.test(key) || key !== k) return { ok: false, error: 'This link was turned off. Ask Chase for a new one.' };
+  var songs = listDocs('songs', ['title', 'stage', 'order', 'todos', 'notes', 'updatedAt']);
+  var files = listDocs('songFiles', ['songId', 'v', 'name', 'url', 'duration', 'peaks']).filter(function (f) { return /^https:\/\/firebasestorage\.googleapis\.com\//.test(String(f.url || '')); });
+  return { ok: true, songs: songs, files: files };
+}
+
 // Settings > Add member (Chase only): lets a Google account sign in to the site. They start with no tabs;
 // Chase gives them tabs in Settings. Their name goes in finance/people (the name list Settings reads) and TEAM (meeting notes).
 function addMember(name, email) {
@@ -302,12 +320,17 @@ function doPost(e) {
       }
       return reply({ ok: true, pay: pay, mail: mail && { found: !!mail.found, summary: mail.summary || '', subject: mail.subject || '', from: mail.from || '', link: mail.link || '', searched: mail.searched || 0 } });
     }
+    if (req.action === 'musicShare') return reply(musicShare(String(req.key || '')));   // public Music link: no sign-in, just the secret key
     if (req.action === 'widget') return reply(widgetData(String(req.key || '')));
     if (req.action === 'widgetCal') return reply(widgetCal(String(req.key || '')));
     if (req.action === 'widgetDone') return reply(widgetDone(String(req.key || ''), String(req.id || ''), req.done !== false));   // desktop widget check box, same key   // calendar + weather widget, same key   // iPhone widget: its own private key, no sign-in
     var who = teamMember(req.idToken);
     if (!who) return reply({ ok: false, error: 'Sign in with a team account first.' });
     if (req.action === 'widgetKey') return reply(widgetKey(String(who).toLowerCase(), String(req.name || '')));
+    if (req.action === 'musicLink' || req.action === 'musicLinkReset') {   // Music > Share link: Chase only
+      if (String(who).toLowerCase() !== FIN_OWNER) return reply({ ok: false, error: 'Only Chase can share the Music page.' });
+      return reply({ ok: true, key: musicShareKey(req.action === 'musicLinkReset') });
+    }
     if (req.action === 'addMember') {   // Settings > Add member: Chase only
       if (String(who).toLowerCase() !== FIN_OWNER) return reply({ ok: false, error: 'Only Chase can add team members.' });
       return reply(addMember(String(req.name || ''), String(req.email || '')));
