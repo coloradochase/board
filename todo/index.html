@@ -1384,6 +1384,10 @@ body.is-dragging .gap-add, .item.done .gap-add { display: none; }
 .set-chip:hover .mn, .set-chip:focus-visible .mn { width: 9px; margin-right: 6px; }
 .set-add { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; border: 1.5px dashed var(--line); border-radius: 999px; background: none; color: var(--muted); cursor: pointer; font: 500 12.5px var(--body); transition: color .15s, border-color .15s; }
 .set-add:hover, .set-add[aria-expanded="true"] { color: var(--ink); border-color: var(--accent); }
+.set-add { gap: 0; transition: color .15s, border-color .15s, padding .18s ease; }
+.set-add .al { display: inline-block; max-width: 90px; margin-left: 6px; overflow: hidden; white-space: nowrap; transition: max-width .18s ease, margin .18s ease, opacity .18s ease; }
+.set-people:has(.set-chip:hover) .set-add { padding: 0 6px; }   /* hovering a name: Add person shrinks to a plus so the row keeps its size */
+.set-people:has(.set-chip:hover) .set-add .al { max-width: 0; margin-left: 0; opacity: 0; }
 .set-add svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .set-none { font-size: 12px; color: var(--muted); font-style: italic; }
 .set-foot { margin: 8px 0 0; padding-top: 9px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted); }
@@ -6400,7 +6404,7 @@ Script.complete();
         var n = setName(em);
         h += '<button type="button" class="set-chip"' + (n ? ' data-person="' + esc(n) + '"' : '') + ' data-tab="' + t[0] + '" data-em="' + esc(em) + '" title="Remove ' + esc(n || em) + ' from ' + t[1] + '"><span class="mn"></span>' + esc(n || em) + '</button>';
       });
-      h += '<button type="button" class="set-add" data-tab="' + t[0] + '" aria-haspopup="menu" aria-expanded="false">' + PLUS + 'Add person</button></div></div>';
+      h += '<button type="button" class="set-add" data-tab="' + t[0] + '" aria-haspopup="menu" aria-expanded="false">' + PLUS + '<span class="al">Add person</span></button></div></div>';
     });
     h += '<p class="set-foot">You can always see every tab.<button type="button" class="link-btn set-out">Sign out</button></p>';
     setPop.innerHTML = h;
