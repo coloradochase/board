@@ -1303,6 +1303,9 @@ body:not([data-tab="finance"]) .fin { display: none; }
 .gap-add.show, .gap-add:focus-visible { opacity: 1; outline: none; cursor: pointer; }   /* .show comes after holding the mouse still on the line (see GAP_HOLD) */
 body.is-dragging .gap-add, .item.done .gap-add { display: none; }
 @media (hover: none) { .gap-add { display: none; } }
+.add-div-btn { display: none; background: transparent; color: #b8901c; border: 1.5px dashed #e8b931; }
+@media (hover: none) { .add-div-btn { display: inline-flex; white-space: nowrap; } }
+body.signed-out #grid, body.signed-out #count, body.signed-out #status { display: none; }
 .divline { --dc: #e8b931; position: relative; display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 6px; border-bottom: 1px solid var(--line); background: var(--sheet); }
 .divline .handle { flex: none; opacity: .5; }
 .divline:hover .handle { opacity: 1; }
@@ -1539,7 +1542,7 @@ body.song-full-open { overflow: hidden; }
   </header>
 
   <div class="signin" id="signin">
-    <p>Viewing only. Sign in with your Google account to edit tasks and see email updates.</p>
+    <p>Sign in with your team Google account to see the dashboard.</p>
     <button class="btn" id="signin-btn" type="button">Sign in with Google</button>
   </div>
 
@@ -1559,6 +1562,7 @@ body.song-full-open { overflow: hidden; }
   <form class="adder" id="adder" autocomplete="off" hidden>
     <input id="new-task" type="text" placeholder="Add a task and press Enter" aria-label="New task" maxlength="300">
     <button class="btn" type="submit">Add</button>
+    <button class="btn ghost add-div-btn" id="add-div-btn" type="button" title="Add a divider at the top of your list">+ Divider</button>
   </form>
 
   <div class="people" id="people-me"></div>
@@ -2898,6 +2902,18 @@ Script.complete();
     ref.set(data).catch(denied);
     trackDoc("add divider", ref, null, data);
   }
+  if (window.matchMedia("(hover: none)").matches) $("new-task").placeholder = "Add a task";
+  $("add-div-btn").addEventListener("click", function () {   // phones can't hover the + between tasks, so this adds one at the top of your list
+    if (!canEdit) return;
+    var g = PEOPLE.indexOf(whoAmI()) >= 0 ? whoAmI() : "Chase", list = listOf(g);
+    var order = list.length ? (list[0].order || 0) - 1000 : 0;
+    var ref = col.firestore.collection("dividers").doc(), now = Date.now();
+    var data = { title: "", color: DIV_YELLOW, order: order, assignee: g, createdAt: now, updatedAt: now };
+    dividers.push(Object.assign({ id: ref.id, isDiv: true }, data));
+    divFocus = ref.id; render();
+    ref.set(data).catch(denied);
+    trackDoc("add divider", ref, null, data);
+  });
   function saveDivTitle(el) {
     var li = el.closest(".divline"); if (!li) return;
     var id = li.dataset.div, d = divFind(id), v = el.value.trim().slice(0, 80);
@@ -3071,17 +3087,28 @@ Script.complete();
   var db = firebase.firestore();
   col = db.collection("tasks");
 
-  var timer = setTimeout(function () { setStatus("Can't reach the list yet. Check your connection.", true); }, 10000);
-  col.onSnapshot({ includeMetadataChanges: true }, function (snap) {
-    if (!snap.metadata.fromCache) { clearTimeout(timer); if (!/team list|Couldn't|Sign-in/.test($("status").textContent)) setStatus(""); }
-    pubTasks = snap.docs.map(function (d) { return Object.assign({}, d.data(), { id: d.id }); }); mergeTasks();
-    loaded = true;
-    render();
-    refreshUps();
-  }, function (e) {
+  // The to-do list only loads once someone is signed in; signed out, the page shows the sign-in box and nothing else.
+  var pubUnsub = null, timer = 0;
+  function startPub() {
+    if (pubUnsub) return;
+    timer = setTimeout(function () { setStatus("Can't reach the list yet. Check your connection.", true); }, 10000);
+    pubUnsub = col.onSnapshot({ includeMetadataChanges: true }, function (snap) {
+      if (!snap.metadata.fromCache) { clearTimeout(timer); if (!/team list|Couldn't|Sign-in/.test($("status").textContent)) setStatus(""); }
+      pubTasks = snap.docs.map(function (d) { return Object.assign({}, d.data(), { id: d.id }); }); mergeTasks();
+      loaded = true;
+      render();
+      refreshUps();
+    }, function (e) {
+      clearTimeout(timer);
+      setStatus("Couldn't load the list (" + (e.code || "error") + "). Reload to try again.", true);
+    });
+  }
+  function stopPub() {
     clearTimeout(timer);
-    setStatus("Couldn't load the list (" + (e.code || "error") + "). Reload to try again.", true);
-  });
+    if (pubUnsub) { pubUnsub(); pubUnsub = null; }
+    pubTasks = []; mergeTasks(); loaded = false;
+    Array.prototype.forEach.call(document.querySelectorAll("#open-list, #done-list, #people, #people-me"), function (el) { el.innerHTML = ""; });
+  }
 
   // ---------- emails (team only; the rules hide them from everyone else) ----------
   var showHidden = false, mailNodes = {}, mailTasks = null, mailMeta = null, mailUnsubs = [], mailHidden = {}, undoTimer = 0, lastHidden = null;
@@ -6823,6 +6850,8 @@ Script.complete();
     if (loaded) render();   // your own list moves to the top once we know who you are
     closeSettings(false);
     if (u) startAcc(); else stopAcc();
+    document.body.classList.toggle("signed-out", !u);
+    if (u) startPub(); else stopPub();
     if (u) startDivs(); else stopDivs();
     stopMine(); if (u) startMine();
     if (u) { startMail(); startMusic(); startVlogs(); startCal(); startRoad(); startMeet(); startPhotos(); startFin(); } else { stopMail(); stopMusic(); stopVlogs(); stopCal(); stopRoad(); stopMeet(); stopPhotos(); stopFin(); }
