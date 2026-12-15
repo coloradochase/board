@@ -1774,16 +1774,17 @@ const BODY = (n) => Font.mediumSystemFont(n);
 
 async function load() {
   const fm = FileManager.local(), cache = fm.joinPath(fm.documentsDirectory(), "chasyn-todo.json");
-  try {
-    const r = new Request(API);
-    r.method = "POST"; r.body = JSON.stringify({ action: "widget", key: KEY }); r.timeoutInterval = 25;
-    const d = await r.loadJSON();
-    if (d && d.ok) { d.at = Date.now(); fm.writeString(cache, JSON.stringify(d)); }
-    return d;
-  } catch (e) {
-    if (fm.fileExists(cache)) { const d = JSON.parse(fm.readString(cache)); d.old = true; return d; }
-    return { ok: false, error: "Can't reach the board right now." };
+  for (let tries = 0; tries < 2; tries++) {   // a slow answer or a dropped signal gets one more try before the saved copy shows
+    try {
+      const r = new Request(API);
+      r.method = "POST"; r.body = JSON.stringify({ action: "widget", key: KEY }); r.timeoutInterval = 30;
+      const d = await r.loadJSON();
+      if (d && d.ok) { d.at = Date.now(); fm.writeString(cache, JSON.stringify(d)); }
+      return d;
+    } catch (e) {}
   }
+  if (fm.fileExists(cache)) { const d = JSON.parse(fm.readString(cache)); d.old = true; return d; }
+  return { ok: false, error: "Can't reach the board right now." };
 }
 
 function rule(parent, color, h, w) {   // a thin line; full width unless w is given
@@ -1850,7 +1851,7 @@ function build(d, family) {
   }
   if (!d.count) { const t = w.addText("All clear. Nothing on your list."); t.font = BODY(15); t.textColor = MUTED; }
   w.addSpacer();
-  if (d.old) { const t = w.addText("Offline, showing the last list"); t.font = MONO(8.5); t.textColor = MUTED; }
+  if (d.old) { const df = new DateFormatter(); df.useNoDateStyle(); df.useShortTimeStyle(); const t = w.addText("Couldn't refresh, list from " + (d.at ? df.string(new Date(d.at)) : "earlier")); t.font = MONO(8.5); t.textColor = MUTED; }
   return w;
 }
 
