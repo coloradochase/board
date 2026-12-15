@@ -154,14 +154,17 @@ service cloud.firestore {
     match /songs/{songId} {
       allow read, delete: if can('music');
       allow create, update: if can('music')
-        && request.resource.data.keys().hasOnly(['title', 'stage', 'order', 'createdAt', 'updatedAt', 'notes', 'todos'])
+        && request.resource.data.keys().hasOnly(['title', 'stage', 'order', 'createdAt', 'updatedAt', 'notes', 'todos', 'key', 'bpm', 'kbSet'])
         && request.resource.data.title is string
         && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 120
         && request.resource.data.stage is int
         && request.resource.data.stage >= 0 && request.resource.data.stage <= 6
         && request.resource.data.order is number
         && (!('notes' in request.resource.data) || (request.resource.data.notes is string && request.resource.data.notes.size() <= 5000))
-        && (!('todos' in request.resource.data) || (request.resource.data.todos is list && request.resource.data.todos.size() <= 50));
+        && (!('todos' in request.resource.data) || (request.resource.data.todos is list && request.resource.data.todos.size() <= 50))
+        && (!('key' in request.resource.data) || (request.resource.data.key is string && request.resource.data.key.size() <= 20))
+        && (!('bpm' in request.resource.data) || (request.resource.data.bpm is number && request.resource.data.bpm >= 0 && request.resource.data.bpm <= 400))
+        && (!('kbSet' in request.resource.data) || request.resource.data.kbSet is bool);
     }
 
     // Music tab: uploaded song versions (the audio lives in Firebase Storage under songs/).
