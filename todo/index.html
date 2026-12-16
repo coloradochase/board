@@ -2707,10 +2707,24 @@ Script.complete();
         var data = {}, before = taskData(t);
         ["title", "done", "order", "notes", "createdAt", "doneAt", "priority"].forEach(function (k) { if (t[k] !== undefined) data[k] = t[k]; });
         data.title = v; data.owner = String(user.email).toLowerCase(); data.assignee = whoAmI() || "Chase";
-        var nref = pcol().doc();
-        var redo = { type: "many", ops: [{ type: "delete", id: t.id }, { type: "create", id: nref.id, data: data }] };
-        remember({ label: "make “" + v.slice(0, 40) + "” personal", undo: { type: "many", ops: [{ type: "delete", id: nref.id }, { type: "create", id: t.id, data: before }] }, redo: redo });
-        runOp(redo);
+        var nref = pcol().doc(), oldId = t.id, label = "make “" + v.slice(0, 40) + "” personal";
+        // Save the private copy first; the shared one is only removed once that copy is safely saved, so a failed save never loses the task.
+        var move = function (fromId, toRef, toData, toPersonal) {
+          var save = toRef.set(toData);
+          save.then(function () {
+            var gone = find(fromId);
+            if (toPersonal) { myTasks = myTasks.filter(function (x) { return x.id !== toRef.id; }).concat([Object.assign({ id: toRef.id }, toData)]); pubTasks = pubTasks.filter(function (x) { return x.id !== fromId; }); }
+            else { pubTasks = pubTasks.filter(function (x) { return x.id !== toRef.id; }).concat([Object.assign({ id: toRef.id }, toData)]); myTasks = myTasks.filter(function (x) { return x.id !== fromId; }); }
+            mergeTasks(); render();
+            if (gone) (gone.owner ? pcol() : col).doc(fromId).delete().catch(denied);
+          }, function () { var x = find(fromId); if (x && toPersonal) { x.title = before.title; render(); } setStatus("Couldn't make that task personal, so it stayed where it was. Check your connection and try again.", true); });
+          return save;
+        };
+                remember({ label: label,
+          undo: { type: "fn", run: function () { return move(nref.id, col.doc(oldId), Object.assign({}, before), false); } },
+          redo: { type: "fn", run: function () { return move(oldId, nref, data, true); } } });
+        t.title = v; render();
+        move(oldId, nref, data, true);
         return;
       }
     }
