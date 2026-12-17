@@ -5402,11 +5402,21 @@ Script.complete();
   var AUDIO_TYPES = { mp3: "audio/mp3", m4a: "audio/mp4", mp4: "audio/mp4", wav: "audio/wav", aac: "audio/aac", ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg", flac: "audio/flac", webm: "audio/webm", aif: "audio/aiff", aiff: "audio/aiff" };
   function meetsRef() { return col.firestore.collection("meetings"); }
   // each new recording asks first: keep a copy (saved to the board's storage) or just transcribe it
-  var meetAsk = {}, meetKeep = {};
-  function askKeep(id, f, mime) { meetAsk[id] = { f: f, mime: mime }; meetOpen[id] = true; renderMeet(); }
+  var meetAsk = {}, meetKeep = {}, meetFiles = {}, meetSafe = {}, meetDrop = {};
+  function askKeep(id, f, mime) { meetAsk[id] = { f: f, mime: mime }; meetFiles[id] = { f: f, mime: mime }; meetOpen[id] = true; renderMeet(); }
+  function dropMeetCopy(id, path) {   // "Just transcribe": the backup copy goes once the recording is safely with the transcriber
+    try { firebase.storage().ref(path).delete().catch(function () {}); } catch (x) {}
+    var m = (meets || []).filter(function (x) { return x.id === id; })[0];
+    if (m && m.audioPath === path) meetsRef().doc(id).update({ audioUrl: firebase.firestore.FieldValue.delete(), audioPath: firebase.firestore.FieldValue.delete(), updatedAt: Date.now() }).catch(denied);
+  }
   function keepChoice(id, keep) {
     var a = meetAsk[id]; if (!a) return; delete meetAsk[id];
-    var m = (meets || []).filter(function (x) { return x.id === id; })[0], old = m && m.audioPath;
+    var m = (meets || []).filter(function (x) { return x.id === id; })[0], old = m && m.audioPath, safe = meetSafe[id];
+    if (safe) {   // a recording made here: its backup copy started saving the moment it stopped
+      if (!keep) meetDrop[id] = safe;   // removed once the transcription upload works (first try or Try again)
+      uploadAudio(id, a.f, a.mime);
+      return;
+    }
     uploadAudio(id, a.f, a.mime);
     if (keep) saveMeetAudio(id, a.f, a.mime, old);
     else if (old) {   // a new recording replaced a saved one: the old copy no longer matches the summary
@@ -5415,18 +5425,18 @@ Script.complete();
     }
   }
   function saveMeetAudio(id, f, mime, old) {
-    var st; try { st = firebase.storage(); } catch (x) { return; }
+    var st; try { st = firebase.storage(); } catch (x) { return Promise.resolve(null); }
     var path = "meetings/" + id + "/" + Date.now() + "-" + (f.name || "recording").replace(/[^\w.\- ]+/g, "").slice(-80);
     meetKeep[id] = 0; renderMeet();
     var task = st.ref(path).put(f, { contentType: mime || f.type || "audio/mpeg" });
     if (task.on) task.on("state_changed", function (snap) { meetKeep[id] = snap.totalBytes ? snap.bytesTransferred / snap.totalBytes : 0; renderMeet(); }, function () {}, function () {});
-    task.then(function (snap) { return snap.ref.getDownloadURL(); }).then(function (url) {
+    return task.then(function (snap) { return snap.ref.getDownloadURL(); }).then(function (url) {
       delete meetKeep[id];
       return meetsRef().doc(id).update({ audioUrl: url, audioPath: path, updatedAt: Date.now() }).then(function () {
         if (old && old !== path) try { st.ref(old).delete().catch(function () {}); } catch (x) {}
-        renderMeet();
+        renderMeet(); return path;
       });
-    }).catch(function (err) { delete meetKeep[id]; flashMeetErr(id, "Couldn't save a copy of the recording" + (err && err.message ? " (" + err.message + ")" : "") + ". The summary still works."); renderMeet(); });
+    }).catch(function (err) { delete meetKeep[id]; flashMeetErr(id, "Couldn't save a copy of the recording" + (err && err.message ? " (" + err.message + ")" : "") + ". The summary still works."); renderMeet(); return null; });
   }
   function ymdLocal(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
   function meetSorted() {
@@ -5585,7 +5595,9 @@ Script.complete();
     } else if (m.status === "uploading") {
       html = '<div class="err">The upload didn\'t finish. Drop the recording again.</div>';
     } else if (m.status === "error") {
-      html = '<div class="err">' + esc(m.error || "Something went wrong.") + '</div>' + (m.fileUri ? '<div class="meet-row"><button type="button" class="meet-btn meet-retry">Try again</button></div>' : "");
+      html = '<div class="err">' + esc(m.error || "Something went wrong.") + '</div>' + (m.fileUri ? '<div class="meet-row"><button type="button" class="meet-btn meet-retry">Try again</button></div>' : (meetFiles[m.id] || m.audioUrl) ? '<div class="meet-row"><button type="button" class="meet-btn meet-reup">Try again</button></div>' : "");
+    } else if (!m.status && m.audioUrl && meetKeep[m.id] == null) {   // saved, but never transcribed (the page closed or the upload failed)
+      html = '<div class="meet-row"><span class="hint">This recording is saved but hasn\'t been summarized yet.</span><button type="button" class="meet-btn solid meet-reup">Summarize it</button></div>';
     } else if (m.status === "done" && m.audioName) {
       html = '<div class="meet-row"><span class="hint">From ' + esc(m.audioName) + (m.audioUrl ? " · saved" : "") + '</span><button type="button" class="meet-btn meet-replace">Replace recording</button></div>';
     }
@@ -5790,6 +5802,7 @@ Script.complete();
     if (e.target.closest(".meet-nokeep")) { keepChoice(id, false); return; }
     if (e.target.closest(".meet-drop-one") || e.target.closest(".meet-replace")) { pickAudio(id); return; }
     if (e.target.closest(".meet-retry")) { meetProcessLoop(id, true); return; }
+    if (e.target.closest(".meet-reup")) { reUpload(id); return; }
     var td = e.target.closest(".meet-todo");
     if (td && !td.disabled) {
       var a = (m.actionItems || [])[+td.dataset.i]; if (!a) return;
@@ -5854,6 +5867,7 @@ Script.complete();
     start.then(function (mid) { askKeep(mid, f, mime); }, function () {});
   }
   function uploadAudio(id, f, mime) {
+    meetFiles[id] = { f: f, mime: mime };
     meetOpen[id] = true;
     meetUp[id] = { pct: 0, msg: "Getting the recording ready…" }; renderMeet();
     var chunk = 0;
@@ -5877,11 +5891,24 @@ Script.complete();
       }
       return next();
     }).then(function () {
-      delete meetUp[id]; renderMeet();
+      delete meetUp[id]; delete meetFiles[id]; renderMeet();
+      var drop = meetDrop[id]; delete meetDrop[id];
+      if (drop) drop.then(function (path) { if (path) dropMeetCopy(id, path); });
       meetProcessLoop(id, false);
     }, function (e) {
       flashMeetErr(id, (e && e.message) || "The upload stopped. Drop the recording again.");
     });
+  }
+  function reUpload(id) {   // Try again: the recording still in this page, or the copy saved to storage
+    var have = meetFiles[id], m = (meets || []).filter(function (x) { return x.id === id; })[0];
+    if (have) { uploadAudio(id, have.f, have.mime); return; }
+    if (!m || !m.audioUrl) return;
+    meetUp[id] = { pct: 0, msg: "Getting the saved recording…" }; renderMeet();
+    fetch(m.audioUrl).then(function (r) { if (!r.ok) throw new Error("Couldn't open the saved recording."); return r.blob(); }).then(function (b) {
+      var name = String(m.audioPath || "recording").split("/").pop().replace(/^\d+-/, "");
+      var f = new File([b], name, { type: b.type || "audio/mp4" });
+      uploadAudio(id, f, audioMime(f) || f.type);
+    }).catch(function (e) { flashMeetErr(id, (e && e.message) || "Couldn't open the saved recording. Try again."); });
   }
   function meetProcessLoop(id, retry) {
     var n = 0;
@@ -5892,7 +5919,7 @@ Script.complete();
       }, function () {});   // the 15-minute background run picks it up if this connection drops
     })();
   }
-  window.addEventListener("beforeunload", function (e) { if (Object.keys(meetUp).length) { e.preventDefault(); e.returnValue = ""; } });
+  window.addEventListener("beforeunload", function (e) { if (Object.keys(meetUp).length || Object.keys(meetKeep).length) { e.preventDefault(); e.returnValue = ""; } });
 
   // ---------- record a meeting right here: a call in a Chrome tab (both sides + mic) or just the mic ----------
   var rec = null;
@@ -5977,7 +6004,9 @@ Script.complete();
       if (blob.size < 2000) { recErr("That recording was empty.", true); renderMeet(); return; }
       var d = new Date(r.start), ext = /mp4/.test(r.mime) ? "m4a" : "webm";
       var file = new File([blob], "Recording " + ymdLocal(d) + " " + pad(d.getHours()) + pad(d.getMinutes()) + "." + ext, { type: r.mime });
+      var m0 = (meets || []).filter(function (x) { return x.id === r.id; })[0];
       askKeep(r.id, file, r.mime);
+      try { meetSafe[r.id] = saveMeetAudio(r.id, file, r.mime, m0 && m0.audioPath); } catch (x) {}   // saved right away, so a failed upload or a closed tab can't lose it
     };
     if (r.mr.state !== "inactive") { r.mr.onstop = finish; try { r.mr.stop(); } catch (x) { finish(); } } else finish();
   }
