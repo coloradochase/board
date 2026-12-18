@@ -279,9 +279,9 @@ const PHRASE=[[6,1.5],[5,.5],[4,1],[3,1],[2,1],[3,1],[4,1],[2,1],[3,.5],[4,.5],[
 const SONG=[...PHRASE,...PHRASE];
 const BEAT=60/148;
 let actx=null,timers=[],playing=false,bus=null;
-function tone(f,t,dur){
+function tone(f,t,dur,dest){
   // Christmas bell: bright inharmonic partials with long, ringing decays, an octave up
-  const base=f*2,out=actx.createGain();out.gain.value=.5;out.connect(bus);
+  const base=f*2,out=actx.createGain();out.gain.value=.5;out.connect(dest||bus);
   const parts=[[1,1,2.6],[2.0,.55,1.6],[2.76,.4,1.2],[4.07,.22,.8],[5.4,.16,.55],[8.93,.08,.3],[.5,.18,2.2]];
   for(const [r,amp,dec] of parts){
     const o=actx.createOscillator(),g=actx.createGain();
@@ -314,6 +314,14 @@ function playSong(){
   timers.push(setTimeout(()=>{bus=null;stopSong()},(t+.6)*1000));
 }
 document.getElementById('bPlay').onclick=playSong;
+// Tapping or pressing a bottle rings the same bell note it plays in the song
+let padBus=null;
+function ring(i){
+  try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume()}catch(e){return}
+  if(!padBus){padBus=actx.createGain();padBus.gain.value=1;padBus.connect(actx.destination)}
+  tone(FREQ[i],actx.currentTime+.005,1,padBus);
+}
+function press(i){hit(i);ring(i)}
 setColourMode(true);
 hemi.intensity=.1+.6*1.8;key.intensity=.1+.6*2.2;rim.intensity=.6*1.6;
 
@@ -337,7 +345,7 @@ let tween=null;
 // H hides the bar for clean screenshots
 addEventListener('keydown',e=>{
   if(e.key==='h'||e.key==='H')document.body.classList.toggle('clean');
-  const n=parseInt(e.key,10);if(n>=1&&n<=8)hit(n-1);
+  const n=parseInt(e.key,10);if(n>=1&&n<=8&&!e.repeat)press(n-1);
 });
 
 // Tap a bottle to flash it
@@ -348,7 +356,7 @@ renderer.domElement.addEventListener('pointerup',e=>{
   ptr.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);
   ray.setFromCamera(ptr,camera);
   const h=ray.intersectObjects(scene.children,false).find(o=>o.object.userData.i!==undefined);
-  if(h)hit(h.object.userData.i);
+  if(h)press(h.object.userData.i);
 });
 
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;const k0=K;K=fitK();camera.position.sub(controls.target).multiplyScalar(K/k0).add(controls.target);camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
