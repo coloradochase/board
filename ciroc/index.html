@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Bottle rig 3D</title>
 <meta name="claude:search" content="An interactive 3D render of a small lighting table: eight tall bottles in a gently bowed line on a black 3 by 1.5 foot top under a sheer black cloth, raised 4 feet on 2x4 legs, each bottle lit from below by a pinspot mounted under a hole in the board. Drag to orbit, zoom, jump to preset camera angles from a top bar, switch between white light and a color mode that alternates red and green, play Deck the Halls on the bottles like a keyboard with sound, and tap bottles to flash and fade them. Built for taking screenshots of the stage setup, viewed by default from the performer's side.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -37,7 +37,18 @@ button.on{background:var(--acc);color:#111;border-color:var(--acc)}
 body.clean #bar,body.clean #tip{display:none}
 #tip{position:fixed;bottom:clamp(60px,16vh,150px);left:12px;right:12px;text-align:center;font:500 clamp(15px,2vw,22px)/1.3 Montserrat,system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#fff;text-shadow:0 2px 12px rgba(0,0,0,.6);pointer-events:none}
 #load{position:fixed;inset:0;display:grid;place-items:center;color:var(--mute);pointer-events:none}
-@media(max-width:600px){#panel{top:auto;bottom:16px;max-height:46vh}#hint{display:none}}
+@media(max-width:600px){
+#brand{padding-top:calc(10px + env(safe-area-inset-top))}
+#bar{top:calc(52px + env(safe-area-inset-top));flex-direction:column;align-items:center;gap:6px}
+.col{align-items:center}
+.lbl{display:none}
+.grp{gap:4px;padding:4px;border-radius:12px}
+button{font-size:13px;min-height:34px;padding:4px 10px}
+#bar>.grp{flex-wrap:nowrap}
+.col .grp:last-child{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(44px + env(safe-area-inset-bottom))}
+.play{font-size:15px;padding:8px 20px;min-height:44px;white-space:nowrap}
+#tip{bottom:calc(12px + env(safe-area-inset-bottom));font-size:11px;letter-spacing:.1em;opacity:.85}
+}
 </style>
 <div id="view"></div>
 <div id="load">Building the rig…</div>
@@ -48,6 +59,7 @@ body.clean #bar,body.clean #tip{display:none}
   <div class="grp"><button id="bPlay" class="play pulse">▶ Play Deck the Halls</button></div></div>
 </nav>
 <div id="tip">Click 1 to 8 (or press 1 to 8 on your keyboard) to see each bottle's lighting</div>
+<script>if(matchMedia('(hover:none) and (pointer:coarse)').matches)document.getElementById('tip').textContent="Tap 1 to 8 to see each bottle's lighting"</script>
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script type="module">
@@ -57,11 +69,12 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 // Units are inches. Floor at y = 0.
 const TOP=48, T=0.75, W=36, D=18, N=8, GAP=4, HOLE=1.25;
 const view=document.getElementById('view');
-const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
 renderer.setSize(innerWidth,innerHeight);
 renderer.shadowMap.enabled=true;
 renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true; // nothing moves, so shadows are drawn once
 renderer.toneMapping=THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure=1.05;
 view.appendChild(renderer.domElement);
@@ -73,10 +86,15 @@ scene.fog=new THREE.Fog(0x24262c,220,520);
 const camera=new THREE.PerspectiveCamera(40,innerWidth/innerHeight,0.5,1000);
 camera.position.set(0,74,-68);
 const controls=new OrbitControls(camera,renderer.domElement);
+// Phones held upright: widen the lens a little and step back so all 8 bottles fit
+function fitK(){const a=innerWidth/innerHeight;camera.fov=a<1?50:40;camera.updateProjectionMatrix();return Math.max(1,.32/(Math.tan(camera.fov*Math.PI/360)*a))}
+let K=fitK();
+function fitPos(p,t){return new THREE.Vector3(...p).sub(new THREE.Vector3(...t)).multiplyScalar(K).add(new THREE.Vector3(...t))}
 controls.target.set(0,53,0);
 controls.enableDamping=true;
-controls.maxDistance=260;controls.minDistance=12;
+controls.maxDistance=420;controls.minDistance=12;
 controls.maxPolarAngle=Math.PI*0.98;
+camera.position.copy(fitPos([0,74,-68],[0,53,0]));
 controls.update();
 
 // Room lighting
@@ -84,7 +102,7 @@ const hemi=new THREE.HemisphereLight(0xcfd6e6,0x1a1712,0.35);
 scene.add(hemi);
 const key=new THREE.DirectionalLight(0xffffff,0.6);
 key.position.set(60,140,90);key.castShadow=true;
-key.shadow.mapSize.set(2048,2048);
+key.shadow.mapSize.set(1024,1024);
 Object.assign(key.shadow.camera,{left:-70,right:70,top:70,bottom:-70,near:10,far:400});
 scene.add(key);
 const rim=new THREE.DirectionalLight(0xdfe6ff,1);rim.position.set(-80,60,-70);scene.add(rim);
@@ -228,9 +246,8 @@ pos.forEach((p,i)=>{
   const spot=new THREE.SpotLight(0xffffff,0,60,.2,.4,1.1);
   spot.position.set(p.x,TOP-T-.9,p.z);spot.target.position.set(p.x,TOP+30,p.z);
   scene.add(spot,spot.target);
-  const fill=new THREE.PointLight(0xffffff,0,14,1.6);fill.position.set(p.x,TOP+4,p.z);scene.add(fill);
 
-  lights.push({glass,liq,pool,lens,spot,fill,level:0,held:false});
+  lights.push({glass,liq,pool,lens,spot,level:0,held:false});
 });
 
 
@@ -314,7 +331,7 @@ camRow.innerHTML=Object.keys(cams).map(n=>`<button>${n}</button>`).join('');
 let tween=null;
 [...camRow.children].forEach(btn=>btn.onclick=()=>{
   const [p,t]=cams[btn.textContent];
-  tween={t:0,p0:camera.position.clone(),t0:controls.target.clone(),p1:new THREE.Vector3(...p),t1:new THREE.Vector3(...t)};
+  tween={t:0,p0:camera.position.clone(),t0:controls.target.clone(),p1:fitPos(p,t),t1:new THREE.Vector3(...t)};
 });
 
 // H hides the bar for clean screenshots
@@ -334,10 +351,15 @@ renderer.domElement.addEventListener('pointerup',e=>{
   if(h)hit(h.object.userData.i);
 });
 
-addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;const k0=K;K=fitK();camera.position.sub(controls.target).multiplyScalar(K/k0).add(controls.target);camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 
 // Loop
 const clock=new THREE.Clock();
+// Only draw when something changes (camera, a lit bottle, a load), so the GPU stays free for smooth zooming
+let dirty=4,wasLit=false;
+controls.addEventListener('change',()=>dirty=2);
+THREE.DefaultLoadingManager.onLoad=()=>dirty=4;
+addEventListener('resize',()=>dirty=2);
 function frame(){
   const dt=Math.min(clock.getDelta(),.05);
   if(tween){tween.t=Math.min(1,tween.t+dt/0.9);const k=tween.t<.5?2*tween.t*tween.t:1-((-2*tween.t+2)**2)/2;
@@ -347,18 +369,19 @@ function frame(){
     else L.level=Math.max(0,L.level-dt/FADE);
     const v=L.level,colour=L.col;
     L.spot.color.copy(colour);L.spot.intensity=v*900*(colourMode?2.5:1);
-    L.fill.intensity=0;
     L.glass.emissive.copy(colour);const k=colourMode?1.9:1;L.glass.emissiveIntensity=v*.35*k;L.liq.color.copy(colour);L.liq.opacity=Math.min(.95,v*.55*k);
     
     L.lens.material.emissive.copy(colour);L.lens.material.emissiveIntensity=.05+v*3;
     L.pool.material.color.copy(colour);L.pool.material.opacity=0;
   });
-  controls.update();
-  renderer.render(scene,camera);
+  if(controls.update())dirty=2;
+  const lit=!!tween||lights.some(L=>L.held||L.level>0);
+  if(lit||wasLit||dirty>0){renderer.render(scene,camera);if(dirty>0)dirty--}
+  wasLit=lit;
 }
 document.getElementById('load').remove();
 renderer.setAnimationLoop(frame);
-
+window.__rig={renderer,scene,camera,controls,frame,cams,lights};
 }
 </script>
 </body>
