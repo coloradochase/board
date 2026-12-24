@@ -276,7 +276,8 @@ service cloud.firestore {
     match /finance/invoice {
       allow read: if isFinance();
       allow write: if isFinanceOwner()
-        && request.resource.data.keys().hasOnly(['name', 'place', 'email', 'pay', 'bank', 'holder', 'routing', 'account', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['name', 'place', 'email', 'pay', 'bank', 'holder', 'routing', 'account', 'late', 'updatedAt'])
+        && request.resource.data.get('late', '') is string && request.resource.data.get('late', '').size() <= 200
         && request.resource.data.get('name', '') is string && request.resource.data.get('name', '').size() <= 80
         && request.resource.data.get('place', '') is string && request.resource.data.get('place', '').size() <= 200
         && request.resource.data.get('email', '') is string && request.resource.data.get('email', '').size() <= 120
@@ -291,7 +292,7 @@ service cloud.firestore {
       allow create, update: if isFinance() && validInvoice(request.resource.data);
     }
     function validInvoice(d) {
-      return d.keys().hasOnly(['num', 'client', 'attn', 'email', 'address', 'issued', 'due', 'currency', 'items', 'discount', 'taxRate', 'paid', 'note', 'status', 'raw', 'createdAt', 'updatedAt'])
+      return d.keys().hasOnly(['num', 'client', 'attn', 'email', 'address', 'issued', 'due', 'currency', 'items', 'discount', 'taxRate', 'paid', 'note', 'title', 'late', 'status', 'raw', 'createdAt', 'updatedAt'])
         && d.num is int && d.num > 0 && d.num < 1000000
         && d.client is string && d.client.size() <= 120
         && d.get('attn', '') is string && d.get('attn', '').size() <= 120
@@ -305,6 +306,8 @@ service cloud.firestore {
         && d.taxRate is number && d.taxRate >= 0 && d.taxRate <= 100
         && d.paid is number && d.paid >= 0
         && d.get('note', '') is string && d.get('note', '').size() <= 600
+        && d.get('title', '') is string && d.get('title', '').size() <= 140
+        && d.get('late', '') is string && d.get('late', '').size() <= 200
         && d.get('raw', '') is string && d.get('raw', '').size() <= 2000
         && d.status in ['open', 'paid'];
     }
