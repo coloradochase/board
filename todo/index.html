@@ -6884,7 +6884,7 @@ Script.complete();
     rows.forEach(function (r) { y += 14; t(r[0], 318, y, 10.5); t(invMoney(r[1], cur), R, y, 10.5, false, INK, true); y += 9; });
     y += 4; if (rows.length) ln(318, R, y, 1.1, INK);
     y += 22; t(v.status === "paid" ? "Total paid" : "Amount due", 318, y, 13.5, true); t(invMoney(v.status === "paid" ? T.due + T.paid : T.due, cur), R, y, 13.5, true, INK, true); y = Math.max(y + 10, ny);
-    // the How to pay panel, at the foot of the page
+    // the Payment information panel, at the foot of the page
     var cells = paidUp ? [] : invPayCells(invMe.pay).concat(invBankCells());
     var G = 16, IN = 20, CW = (R - L - IN * 2 - G * 2) / 3, grid = [];
     cells.forEach(function (c) {   // short ones sit three across, long ones take a full line
@@ -6897,7 +6897,7 @@ Script.complete();
     var gh = grid.reduce(function (m, r) { return m + r.h + 12; }, 0), bh = grid.length ? 46 + gh : 0;   // 24 for the title above the box, 22 of padding
     if (bh) {
       var np = pages.length; room(bh + 28); y = pages.length > np ? 96 : Math.max(y + 28, 750 - bh);
-      t("How to pay", L, y + 12, 12.5, true); t("Reference: " + no, R, y + 12, 9.75, false, GR, true);
+      t("Payment information", L, y + 12, 12.5, true); t("Reference: " + no, R, y + 12, 9.75, false, GR, true);
       pg.push({ k: "box", x: L, y: y + 24, w: R - L, h: bh - 24, r: 10, c: "#f5f2ee" });
       y += 24 + 20;
       grid.forEach(function (r) {
@@ -7054,7 +7054,7 @@ Script.complete();
     f.innerHTML = '<div class="pay-form-h"><b>Your details, shown on every invoice</b></div><div class="pay-grid">' +
       '<label class="wide">Name<input name="name" maxlength="80" value="' + esc(invMe.name || "Chasyn") + '"></label><label class="wide">Billing email<input name="email" type="email" maxlength="120" value="' + esc(invMe.email) + '"></label>' +
       '<label class="wide">City or address<textarea class="inv-ta" name="place" maxlength="200">' + esc(invMe.place || "Denver, Colorado") + '</textarea></label>' +
-      '<label class="wide">How to pay you<textarea class="inv-ta" name="pay" maxlength="600" placeholder="One per line, like&#10;Venmo: @yourname&#10;Zelle: you@email.com">' + esc(invMe.pay) + '</textarea></label></div>' +
+      '<label class="wide">Payment information<textarea class="inv-ta" name="pay" maxlength="600" placeholder="One per line, like&#10;Venmo: @yourname&#10;Zelle: you@email.com">' + esc(invMe.pay) + '</textarea></label></div>' +
       '<div class="pay-form-h"><b>Bank transfer (optional)</b></div><div class="pay-grid">' +
       '<label class="wide">Routing number<input name="routing" inputmode="numeric" autocomplete="off" maxlength="12" value="' + esc(invMe.routing) + '"></label><label class="wide">Account number<input name="account" inputmode="numeric" autocomplete="off" maxlength="24" value="' + esc(invMe.account) + '"></label>' +
       '<label class="wide">Bank name<input name="bank" autocomplete="off" maxlength="80" value="' + esc(invMe.bank) + '"></label><label class="wide">Name on account<input name="holder" autocomplete="off" maxlength="80" value="' + esc(invMe.holder) + '"></label></div>' +
