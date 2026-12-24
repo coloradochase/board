@@ -272,6 +272,38 @@ service cloud.firestore {
         && (!('by' in d) || (d.by is string && d.by.size() <= 120));
     }
     // Charges waiting for Chase's check or X (added by Claude from bank data), grouped into one payment once reviewed.
+    // Invoices: same people as Finances. finance/invoice holds Chase's billing details; only he can change them.
+    match /finance/invoice {
+      allow read: if isFinance();
+      allow write: if isFinanceOwner()
+        && request.resource.data.keys().hasOnly(['name', 'place', 'email', 'pay', 'updatedAt'])
+        && request.resource.data.get('name', '') is string && request.resource.data.get('name', '').size() <= 80
+        && request.resource.data.get('place', '') is string && request.resource.data.get('place', '').size() <= 200
+        && request.resource.data.get('email', '') is string && request.resource.data.get('email', '').size() <= 120
+        && request.resource.data.get('pay', '') is string && request.resource.data.get('pay', '').size() <= 600;
+    }
+    match /invoices/{invId} {
+      allow read, delete: if isFinance();
+      allow create, update: if isFinance() && validInvoice(request.resource.data);
+    }
+    function validInvoice(d) {
+      return d.keys().hasOnly(['num', 'client', 'attn', 'email', 'address', 'issued', 'due', 'currency', 'items', 'discount', 'taxRate', 'paid', 'note', 'status', 'raw', 'createdAt', 'updatedAt'])
+        && d.num is int && d.num > 0 && d.num < 1000000
+        && d.client is string && d.client.size() <= 120
+        && d.get('attn', '') is string && d.get('attn', '').size() <= 120
+        && d.get('email', '') is string && d.get('email', '').size() <= 120
+        && d.get('address', '') is string && d.get('address', '').size() <= 300
+        && d.issued is string && d.issued.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.due is string && d.due.matches('^([0-9]{4}-[0-9]{2}-[0-9]{2})?$')
+        && d.currency is string && d.currency.matches('^[A-Z]{3}$')
+        && d.items is list && d.items.size() <= 40
+        && d.discount is number && d.discount >= 0
+        && d.taxRate is number && d.taxRate >= 0 && d.taxRate <= 100
+        && d.paid is number && d.paid >= 0
+        && d.get('note', '') is string && d.get('note', '').size() <= 600
+        && d.get('raw', '') is string && d.get('raw', '').size() <= 2000
+        && d.status in ['open', 'paid'];
+    }
     match /payReview/{revId} {
       allow read, delete: if isFinance();
       allow create: if isFinance() && validReview(request.resource.data);
