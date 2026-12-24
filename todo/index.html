@@ -1081,6 +1081,10 @@ body:not([data-tab="finance"]) .fin { display: none; }
 .pay-mail { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; line-height: 1.45; border-radius: 10px; padding: 10px 12px; margin: -4px 0 0; background: color-mix(in srgb, var(--wait) 10%, transparent); border: 1px solid color-mix(in srgb, var(--wait) 35%, transparent); }
 .pay-mail.miss { background: var(--bg); border-color: var(--line); color: var(--muted); }
 .pay-mail svg { flex: none; width: 16px; height: 16px; margin-top: 1px; fill: none; stroke: var(--wait); stroke-width: 1.5; }
+#inv-mail { display: grid; gap: 10px; }
+#inv-mail:not(:empty) { margin: 14px 0; }
+#inv-mail .pay-mail { margin: 0; }
+.pay-mail.inv-check { background: color-mix(in srgb, #d64545 12%, transparent); border-color: #d64545; }
 .pay-mail.miss svg { stroke: var(--muted); }
 .pay-mail small { display: block; color: var(--muted); font-size: 12px; }
 .pay-mail a { color: var(--wait); font-weight: 600; white-space: nowrap; }
@@ -1786,8 +1790,9 @@ body.song-full-open { overflow: hidden; }
         <textarea id="inv-text" rows="1" maxlength="2000" placeholder="Describe the invoice" aria-label="Describe an invoice"></textarea>
         <button type="submit" class="fin-go" id="inv-go">Create</button>
       </form>
-      <div class="fin-hint">Like: Invoice Sample Venue $2,500 for a 90 minute DJ set on Jan 16, due in 30 days. You can check and change everything before saving.</div>
+      <div class="fin-hint">Like: Invoice Sample Venue $2,500 for a 90 minute DJ set on Jan 16, due in 30 days. Or name a deal and which payment it is, and the details come from your Gmail. You can check and change everything before saving.</div>
       <div class="inv-msg" id="inv-msg" role="status" hidden></div>
+      <div id="inv-mail"></div>
       <div id="inv-draft"></div>
       <div class="inv-list" id="inv-list"></div>
     </section>
@@ -7004,8 +7009,15 @@ Script.complete();
         '<input class="iv-det" data-i="detail" aria-label="Details" placeholder="Details (optional)" maxlength="200" value="' + esc(i.detail) + '"></div>';
     }).join("");
   }
+  function invMailBox(m) {   // what the script found in Chase's Gmail for this invoice
+    if (!m) return "";
+    if (!m.found) return '<div class="pay-mail miss">' + MAILICON + '<div>' + esc(m.summary) + '</div></div>';
+    return (m.check ? '<div class="pay-mail inv-check" role="alert"><div><b>Check this first.</b> ' + esc(m.check) + '</div></div>' : "") +
+      '<div class="pay-mail">' + MAILICON + '<div><b>Found it in your email.</b> ' + esc(m.summary) + (m.subject ? '<small>' + esc(m.subject) + '</small>' : "") + (m.send ? '<small><b>When you send it:</b> ' + esc(m.send) + '</small>' : "") + '</div>' +
+      (/^https:\/\/mail\.google\.com\//.test(m.link || "") ? '<a href="' + esc(m.link) + '" target="_blank" rel="noopener">Open email</a>' : "") + '</div>';
+  }
   function paintInv() { if (invDraft && $("inv-pages")) $("inv-pages").innerHTML = invSvg(invDraft); }
-  function closeInv() { invDraft = null; invId = null; $("inv-draft").innerHTML = ""; }
+  function closeInv() { invDraft = null; invId = null; $("inv-draft").innerHTML = ""; $("inv-mail").innerHTML = ""; }
   function saveInv(pdf) {
     var v = invClean(invDraft);
     v.items = v.items.filter(function (i) { return i.desc || i.detail || i.rate; });
@@ -7064,17 +7076,19 @@ Script.complete();
     e.preventDefault();
     var text = $("inv-text").value.trim(), btn = $("inv-go"); if (!text || invBusy) return;
     if (invDraft) { invSay("Save or cancel the open invoice first.", true); return; }
-    var today = ymd(new Date()), who = user && user.uid; invBusy = true; invSay(""); btn.disabled = true; btn.classList.add("busy"); btn.textContent = "Writing…";
-    var done = function (v) {
-      invBusy = false; btn.disabled = false; btn.classList.remove("busy"); btn.textContent = "Create";
+    var today = ymd(new Date()), who = user && user.uid; invBusy = true; invSay(""); btn.disabled = true; btn.classList.add("busy"); btn.textContent = "Writing…"; $("inv-mail").innerHTML = "";
+    if (isFinOwner()) invSay("Writing it and checking your email. This can take up to a minute.");
+    var done = function (v, mail) {
+      invBusy = false; invSay(""); btn.disabled = false; btn.classList.remove("busy"); btn.textContent = "Create";
       if (!user || user.uid !== who) return;   // signed out while waiting
       if (v) { $("inv-text").value = ""; $("inv-text").style.height = ""; }
       else invSay("The AI couldn't be reached. Your note is still in the box, so you can try again, or fill the invoice in by hand.", true);
       if (v) v.late = /^none\.?$/i.test(v.late || "") ? "" : v.late || invLate();
       openInv(Object.assign({ late: invLate(), client: "", issued: today, due: "", currency: "USD", items: [], note: "" }, v || {}, { num: invNext(), status: "open", raw: text }));
+      $("inv-mail").innerHTML = v ? invMailBox(mail) : "";
       if (v && v.items.some(function (i) { return !i.rate; })) invSay("Some lines don't have a price yet. Add it before you send this.", true);
     };
-    calPost({ action: "invoiceParse", text: text, today: today }).then(function (r) { done(r && r.ok && r.inv); }, function () { done(null); });
+    calPost({ action: "invoiceParse", text: text, today: today }).then(function (r) { done(r && r.ok && r.inv, r && r.mail); }, function () { done(null); });
   });
   // the "From" and "How to pay" parts, the same on every invoice (only Chase can change them)
   $("inv-me-btn").addEventListener("click", function () {
