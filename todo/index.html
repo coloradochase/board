@@ -6825,6 +6825,13 @@ Script.complete();
     while (out.length && !out[out.length - 1]) out.pop();
     return out;
   }
+  // "Venmo: @name" or "Venmo @name" becomes a label and a value; anything else stays a plain line
+  function invPayCells(pay) {
+    return String(pay || "").split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean).map(function (l) {
+      var m = /^([^:]{1,28}):\s+(.+)$/.exec(l) || /^(venmo|zelle|paypal|cash ?app|apple pay)(?:\s*:\s*|\s+-\s+|\s+)(\S+)$/i.exec(l);
+      return m ? { label: m[1].trim(), value: m[2].trim() } : { label: "", value: l };
+    });
+  }
   // One layout, used for both the preview and the PDF. Letter size, in points.
   function invLayout(v) {
     var L = 54, R = 558, INK = "#1b1a19", GR = "#7a746e", pages = [[]], pg = pages[0], y = 0, T = invTotals(v), cur = v.currency || "USD", no = invNo(v.num);
@@ -6832,24 +6839,24 @@ Script.complete();
     var ln = function (x1, x2, yy, w, c) { pg.push({ k: "l", x1: x1, x2: x2, y: yy, w: w, c: c }); };
     var head = function () { t("Description", L, y, 9, false, GR); t("Qty", 402, y, 9, false, GR, true); t("Rate", 480, y, 9, false, GR, true); t("Amount", R, y, 9, false, GR, true); y += 9; ln(L, R, y, 1.1, INK); };
     var room = function (h, table) {
-      if (y + h <= 738) return;
+      if (y + h <= 750) return;
       pg = []; pages.push(pg); pg.push({ k: "logo", x: L, y: 50, w: 100 }); t("Invoice " + no, R, 60, 10, false, GR, true); y = 104; if (table) head();
     };
     pg.push({ k: "logo", x: L, y: 54, w: 142 }); t("Invoice " + no, R, 66, 10.5, false, GR, true);
     var paidUp = v.status === "paid" || T.due <= 0;
-    t(invMoney(v.status === "paid" ? T.due + T.paid : T.due, cur), L, 172, 44, true);
-    t(paidUp ? "Paid in full" : v.due ? "due " + invDate(v.due) : "due on receipt", L, 196, 12, false, GR);
+    t(invMoney(v.status === "paid" ? T.due + T.paid : T.due, cur), L, 150, 44, true);
+    t(paidUp ? "Paid in full" : v.due ? "due " + invDate(v.due) : "due on receipt", L, 173, 12, false, GR);
     // who and when
     var col3 = function (x, w, h, lines) {
-      var yy = 250; t(h, x, yy, 9, false, GR); yy += 15;
+      var yy = 220; t(h, x, yy, 9, false, GR); yy += 15;
       lines.forEach(function (l) { if (!l[0]) return; invWrap(l[0], w, 10.5, l[1]).forEach(function (s) { t(s, x, yy, 10.5, l[1]); yy += 15; }); });
       return yy;
     };
     var a = col3(L, 158, "Bill to", [[v.client || "Client name", true], [v.attn ? "Attn: " + v.attn : ""], [v.address], [v.email]]);
     var b = col3(229, 158, "From", [[invMe.name || "Chasyn", true], [invMe.place || "Denver, Colorado"], [invMe.email]]);
-    t("Issued", 404, 250, 9, false, GR); t(invDate(v.issued), 404, 265, 10.5);
-    t("Due", 404, 287, 9, false, GR); t(v.due ? invDate(v.due) : "On receipt", 404, 302, 10.5, true);
-    y = Math.max(a, b, 317) + 34;
+    t("Issued", 404, 220, 9, false, GR); t(invDate(v.issued), 404, 235, 10.5);
+    t("Due", 404, 257, 9, false, GR); t(v.due ? invDate(v.due) : "On receipt", 404, 272, 10.5, true);
+    y = Math.max(a, b, 287) + 34;
     head();
     (v.items || []).forEach(function (i) {
       var d = invWrap(i.desc || "Item", 290, 10.5, true), s = invWrap(i.detail, 290, 9.75), h = 21 + d.length * 14 + s.length * 13;
@@ -6862,20 +6869,36 @@ Script.complete();
     // totals
     var rows = [["Subtotal", T.sub]]; if (T.off) rows.push(["Discount", -T.off]); if (T.tax) rows.push(["Tax (" + (+v.taxRate) + "%)", T.tax]); if (T.paid && v.status !== "paid") rows.push(["Already paid", -T.paid]);
     if (rows.length === 1) rows = [];
-    room(rows.length * 23 + 52); y += 14;
+    var n = v.note ? invWrap(v.note, 226, 10.5) : [], nh = n.length ? 29 + n.length * 15 : 0;   // the note sits beside the totals
+    room(Math.max(rows.length * 23 + 52, nh)); y += 14; var ny = y + nh - 14;
+    if (nh) { t("Note", L, y + 14, 9, false, GR); n.forEach(function (l, i) { t(l, L, y + 29 + i * 15, 10.5); }); }
     rows.forEach(function (r) { y += 14; t(r[0], 318, y, 10.5); t(invMoney(r[1], cur), R, y, 10.5, false, INK, true); y += 9; });
     y += 4; if (rows.length) ln(318, R, y, 1.1, INK);
-    y += 22; t(v.status === "paid" ? "Total paid" : "Amount due", 318, y, 13.5, true); t(invMoney(v.status === "paid" ? T.due + T.paid : T.due, cur), R, y, 13.5, true, INK, true); y += 10;
-    // how to pay and note, at the foot of the page
-    var p = invMe.pay ? invWrap(invMe.pay, 228, 10.5) : [], n = v.note ? invWrap(v.note, 228, 10.5) : [];
-    if (invMe.pay) p = p.concat(invWrap("Please include " + no + " with your payment.", 228, 10.5));
-    if (paidUp) p = [];
-    var ph = Math.max(p.length, n.length);
-    if (ph) {
-      var fh = 15 + ph * 15; room(fh + 34); y = Math.max(y + 34, 738 - fh);
-      var nx = p.length ? 318 : L;
-      if (p.length) { t("How to pay", L, y, 9, false, GR); p.forEach(function (l, i) { t(l, L, y + 15 + i * 15, 10.5); }); }
-      if (n.length) { t("Note", nx, y, 9, false, GR); n.forEach(function (l, i) { t(l, nx, y + 15 + i * 15, 10.5); }); }
+    y += 22; t(v.status === "paid" ? "Total paid" : "Amount due", 318, y, 13.5, true); t(invMoney(v.status === "paid" ? T.due + T.paid : T.due, cur), R, y, 13.5, true, INK, true); y = Math.max(y + 10, ny);
+    // the How to pay panel, at the foot of the page
+    var cells = paidUp ? [] : invPayCells(invMe.pay);
+    var G = 16, IN = 20, CW = (R - L - IN * 2 - G * 2) / 3, grid = [];
+    cells.forEach(function (c) {   // short ones sit three across, long ones take a full line
+      var full = !c.label || invWidth(invTxt(c.value), 11.5, true) > CW, row = grid[grid.length - 1];
+      var cell = { label: c.label, lines: invWrap(c.value, full ? R - L - IN * 2 : CW, c.label ? 11.5 : 10.5, !!c.label) };
+      if (full || !row || row.full || row.cells.length === 3) { row = { full: full, cells: [] }; grid.push(row); }
+      row.cells.push(cell);
+    });
+    grid.forEach(function (r) { r.h = Math.max.apply(null, r.cells.map(function (c) { return (c.label ? 14 : 0) + c.lines.length * 15; })); });
+    var gh = grid.reduce(function (m, r) { return m + r.h + 12; }, 0), bh = grid.length ? 48 + gh : 0;
+    if (bh) {
+      var np = pages.length; room(bh + 28); y = pages.length > np ? 96 : Math.max(y + 28, 750 - bh);
+      pg.push({ k: "box", x: L, y: y, w: R - L, h: bh, r: 10, c: "#f5f2ee" });
+      t("How to pay", L + IN, y + 25, 12.5, true); t("Reference: " + no, R - IN, y + 25, 9.75, false, GR, true);
+      y += 48;
+      grid.forEach(function (r) {
+        r.cells.forEach(function (c, i) {
+          var x = L + IN + i * (CW + G), yy = y + 5;
+          if (c.label) { t(c.label, x, yy, 9, false, GR); yy += 15; }
+          c.lines.forEach(function (l) { t(l, x, yy, c.label ? 11.5 : 10.5, !!c.label); yy += 15; });
+        });
+        y += r.h + 12;
+      });
     }
     return pages;
   }
@@ -6883,6 +6906,7 @@ Script.complete();
     return invLayout(v).map(function (ops, i) {
       return '<svg viewBox="0 0 612 792" role="img" aria-label="Invoice preview, page ' + (i + 1) + '" font-family="Helvetica, Arial, sans-serif">' + ops.map(function (o) {
         if (o.k === "l") return '<line x1="' + o.x1 + '" x2="' + o.x2 + '" y1="' + o.y + '" y2="' + o.y + '" stroke="' + o.c + '" stroke-width="' + o.w + '"/>';
+        if (o.k === "box") return '<rect x="' + o.x + '" y="' + o.y + '" width="' + o.w + '" height="' + o.h + '" rx="' + o.r + '" fill="' + o.c + '"/>';
         if (o.k === "logo") return invLogo ? '<image href="' + invLogo + '" x="' + o.x + '" y="' + o.y + '" width="' + o.w + '" height="' + o.w * invLogoR + '"/>' : "";
         return '<text x="' + o.x + '" y="' + o.y + '" font-size="' + o.z + '" fill="' + o.c + '"' + (o.b ? ' font-weight="700"' : "") + (o.r ? ' text-anchor="end"' : "") + '>' + esc(o.s) + '</text>';
       }).join("") + '</svg>';
@@ -6905,6 +6929,7 @@ Script.complete();
         if (i) doc.addPage();
         ops.forEach(function (o) {
           if (o.k === "l") { doc.setDrawColor(o.c); doc.setLineWidth(o.w); doc.line(o.x1, o.y, o.x2, o.y); }
+          else if (o.k === "box") { doc.setFillColor(o.c); doc.roundedRect(o.x, o.y, o.w, o.h, o.r, o.r, "F"); }
           else if (o.k === "logo") { if (invLogo) doc.addImage(invLogo, "PNG", o.x, o.y, o.w, o.w * invLogoR, "logo", "FAST"); }
           else { doc.setFont("helvetica", o.b ? "bold" : "normal"); doc.setFontSize(o.z); doc.setTextColor(o.c); doc.text(o.s, o.x, o.y, { align: o.r ? "right" : "left" }); }
         });
@@ -7020,7 +7045,7 @@ Script.complete();
     f.innerHTML = '<div class="pay-form-h"><b>Your details, shown on every invoice</b></div><div class="pay-grid">' +
       '<label class="wide">Name<input name="name" maxlength="80" value="' + esc(invMe.name || "Chasyn") + '"></label><label class="wide">Billing email<input name="email" type="email" maxlength="120" value="' + esc(invMe.email) + '"></label>' +
       '<label class="wide">City or address<textarea class="inv-ta" name="place" maxlength="200">' + esc(invMe.place || "Denver, Colorado") + '</textarea></label>' +
-      '<label class="wide">How to pay you<textarea class="inv-ta" name="pay" maxlength="600" placeholder="Venmo, Zelle or bank details">' + esc(invMe.pay) + '</textarea></label></div>' +
+      '<label class="wide">How to pay you<textarea class="inv-ta" name="pay" maxlength="600" placeholder="One per line, like&#10;Venmo: @yourname&#10;Zelle: you@email.com">' + esc(invMe.pay) + '</textarea></label></div>' +
       '<div class="pay-form-f"><span class="pay-raw"></span><button type="submit" class="fin-go">Save</button></div>';
   });
   $("inv-me").addEventListener("submit", function (e) {
