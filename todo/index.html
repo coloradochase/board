@@ -6684,8 +6684,10 @@ Script.complete();
     if (/^https:\/\/mail\.google\.com\//.test(d.src || "") && d.src.length <= 300) rec.src = d.src;
     if (Array.isArray(d.items) && d.items.length) rec.items = d.items.slice(0, 200);   // keep grouped charges when editing
     var ref = finEditing ? paysRef().doc(finEditing) : paysRef().doc();
+    var pg = [{ ref: ref, set: rec }], pb = old ? [{ ref: ref, set: finData(old) }] : [{ ref: ref, del: true }], li = old && old.status !== rec.status && cardInv(old.id);
+    if (li) { pg.push({ ref: invRef().doc(li.id), upd: { status: rec.status === "done" ? "paid" : "open", updatedAt: now } }); pb.push({ ref: invRef().doc(li.id), upd: { status: li.status, updatedAt: now } }); }   // an invoice's card
     finFresh = ref.id; closeDraft();
-    finDo((old ? "edit " : "add ") + "payment" + (rec.who ? " for " + rec.who.slice(0, 40) : ""), [{ ref: ref, set: rec }], old ? [{ ref: ref, set: finData(old) }] : [{ ref: ref, del: true }]);
+    finDo((old ? "edit " : "add ") + "payment" + (rec.who ? " for " + rec.who.slice(0, 40) : ""), pg, pb);
   });
   $("fin-text").addEventListener("input", function () { this.style.height = "auto"; this.style.height = Math.min(this.scrollHeight, 160) + "px"; });
   $("fin-text").addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("fin-quick").requestSubmit ? $("fin-quick").requestSubmit() : $("fin-go").click(); } });
@@ -6745,6 +6747,8 @@ Script.complete();
       if (nowDone) patch.date = ymd(new Date());   // the money moved today
       if (nowDone && p.dir === "in") finJustIn = id;
       var back = {}; Object.keys(patch).forEach(function (k) { back[k] = p[k] === undefined ? "" : p[k]; });
+      var iv = cardInv(id), io = iv && invStatusOps(iv, nowDone);
+      if (io) { finDo((nowDone ? "mark paid " : "reopen ") + invNo(iv.num), io.go, io.back); return; }
       finDo((nowDone ? (p.dir === "in" ? "money in from " : "paid ") : "reopen ") + (p.who || "payment").slice(0, 40), [{ ref: paysRef().doc(id), upd: patch }], [{ ref: paysRef().doc(id), upd: back }]);
       return;
     }
@@ -7049,6 +7053,25 @@ Script.complete();
       invSay(invMe.pay || invBankCells().length || !isFinOwner() || v.status === "paid" ? "" : "PDF downloaded. It doesn't say how to pay you yet: add that in Chasyn's information.");
     }).catch(function (e) { if (forMail) throw e; invSay("Couldn't make the PDF. Check your connection and try again.", true); });
   }
+  // Every new invoice gets a card in Incoming. The card's id is "inv_" + the invoice's id, which is what links the two.
+  function invCard(id) { return pays.filter(function (p) { return p.id === "inv_" + id; })[0]; }
+  function cardInv(payId) { return /^inv_/.test(payId || "") ? invs.filter(function (v) { return "inv_" + v.id === payId; })[0] : null; }
+  function invCardData(v) {   // the parts the invoice decides; category, project and notes on the card stay Chase's
+    return { amount: Math.max(0, invTotals(v).due) / 100, currency: v.currency || "USD", who: v.client.slice(0, 80), what: (invNo(v.num) + (v.title || (v.items[0] || {}).desc ? ": " + (v.title || v.items[0].desc) : "")).slice(0, 200), due: v.due || "", updatedAt: Date.now() };
+  }
+  function invTwin(v) {   // the same money already typed into Incoming by hand: same amount, and a name in common
+    var words = function (t) { return (String(t).toLowerCase().match(/[a-z\u00c0-\u024f]{4,}/g) || []).filter(function (w) { return !/^(invoice|payment|installment|final|first|show|with|from|2\d+)$/.test(w); }); };
+    var mine = words(v.client + " " + v.title), due = invTotals(v).due;
+    return pays.filter(function (p) { return p.dir === "in" && p.status === "pending" && !/^inv_/.test(p.id) && invCents(p.amount) === due && (p.currency || "USD") === v.currency && words((p.who || "") + " " + (p.what || "") + " " + (p.project || "")).some(function (w) { return mine.indexOf(w) >= 0; }); })[0];
+  }
+  function invStatusOps(v, paid) {   // paid or reopened, from either place: both change together
+    var now = Date.now(), c = invCard(v.id), r = { go: [{ ref: invRef().doc(v.id), upd: { status: paid ? "paid" : "open", updatedAt: now } }], back: [{ ref: invRef().doc(v.id), upd: { status: v.status, updatedAt: now } }] };
+    if (c) {
+      r.go.push({ ref: paysRef().doc(c.id), upd: { status: paid ? "done" : "pending", date: paid ? ymd(new Date()) : v.issued, updatedAt: now } });
+      r.back.push({ ref: paysRef().doc(c.id), set: finData(c) });
+    }
+    return r;
+  }
   function invClean(v) {   // only the fields the database allows
     var s = function (x, n) { return String(x == null ? "" : x).trim().slice(0, n); }, m = function (x) { return Math.max(0, invCents(x) / 100); };
     return {
@@ -7104,8 +7127,19 @@ Script.complete();
     if (invTotals(v).due < 0) { invSay("Already paid is more than the total. Check the amounts.", true); return; }
     invSay("");
     var old = invId && invs.filter(function (x) { return x.id === invId; })[0], ref = invId ? invRef().doc(invId) : invRef().doc();
-    finDo((old ? "edit " : "add ") + invNo(v.num), [{ ref: ref, set: v }], [old ? { ref: ref, set: finData(old) } : { ref: ref, del: true }]);
-    closeInv(); if (pdf) invPdf(v);
+    var go = [{ ref: ref, set: v }], back = [old ? { ref: ref, set: finData(old) } : { ref: ref, del: true }], card = old && invCard(invId), pr = paysRef().doc("inv_" + ref.id), twin = !old && invTwin(v);
+    if (card) {
+      go.push({ ref: pr, upd: Object.assign(invCardData(v), card.status === "pending" ? { date: v.issued } : {}) }); back.push({ ref: pr, set: finData(card) });
+    } else if (!old) {
+      var words = v.title + " " + v.items.map(function (i) { return i.desc + " " + i.detail; }).join(" ");
+      var rec = { category: /brand|campaign|sponsor|content|video|experience|activation/i.test(words) ? "Brand deal" : /\b(dj|show|set|gig|performance|festival|wedding)\b/i.test(words) ? "Show fee" : "Other", method: "", project: "", notes: "", createdAt: Date.now() };
+      if (twin) { ["category", "method", "project", "notes", "src", "raw", "createdAt"].forEach(function (k) { if (twin[k]) rec[k] = twin[k]; }); go.push({ ref: paysRef().doc(twin.id), del: true }); back.push({ ref: paysRef().doc(twin.id), set: finData(twin) }); }
+      go.push({ ref: pr, set: Object.assign(rec, invCardData(v), { dir: "in", date: v.issued, status: v.status === "paid" ? "done" : "pending", by: ((user && user.email) || "").slice(0, 120) }) }); back.push({ ref: pr, del: true });
+      finFresh = "inv_" + ref.id;
+    }
+    finDo((old ? "edit " : "add ") + invNo(v.num), go, back);
+    closeInv(); invSay(old ? "" : twin ? invNo(v.num) + " is saved. It replaced the matching " + money(twin.amount, twin.currency) + " from " + (twin.who || "someone") + " in Incoming, so it isn't counted twice." : invNo(v.num) + " is saved and added to Incoming.");
+    if (pdf) invPdf(v);
   }
   function renderInvs() {
     var today = ymd(new Date()), list = invs.slice().sort(function (a, b) { return (b.num || 0) - (a.num || 0); });
@@ -7123,11 +7157,13 @@ Script.complete();
     if (b.dataset.inv === "open") { invSay(""); openInv(v, id); $("inv").scrollIntoView({ behavior: "smooth", block: "start" }); }
     if (b.dataset.inv === "dl") invPdf(v);
     if (b.dataset.inv === "gmail") invGmail(v, b);
-    if (b.dataset.inv === "status") finDo((v.status === "paid" ? "reopen " : "mark paid ") + invNo(v.num), [{ ref: invRef().doc(id), upd: { status: v.status === "paid" ? "open" : "paid", updatedAt: Date.now() } }], [{ ref: invRef().doc(id), upd: { status: v.status, updatedAt: Date.now() } }]);
+    if (b.dataset.inv === "status") { var so = invStatusOps(v, v.status !== "paid"); finDo((v.status === "paid" ? "reopen " : "mark paid ") + invNo(v.num), so.go, so.back); }
     if (b.dataset.inv === "del") {
       if (!b.classList.contains("sure")) { b.classList.add("sure"); b.textContent = "Sure?"; setTimeout(function () { if (b.isConnected) { b.classList.remove("sure"); b.textContent = "Delete"; } }, 3000); return; }
       if (invId === id) closeInv();
-      finDo("delete " + invNo(v.num), [{ ref: invRef().doc(id), del: true }], [{ ref: invRef().doc(id), set: finData(v) }]);
+      var dg = [{ ref: invRef().doc(id), del: true }], db = [{ ref: invRef().doc(id), set: finData(v) }], dc = invCard(id);
+      if (dc && dc.status === "pending") { dg.push({ ref: paysRef().doc(dc.id), del: true }); db.push({ ref: paysRef().doc(dc.id), set: finData(dc) }); }   // money that already came in stays on record
+      finDo("delete " + invNo(v.num), dg, db);
     }
   });
   $("inv-draft").addEventListener("input", function (e) {
