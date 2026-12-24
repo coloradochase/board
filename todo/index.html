@@ -1144,6 +1144,11 @@ body:not([data-tab="finance"]) .fin { display: none; }
 .inv-row .iv-main b { font-weight: 600; }
 .inv-row .iv-main small { display: block; font-size: 12.5px; color: var(--muted); }
 .inv-row .iv-main small.late { color: var(--urgent); }
+.inv-w9c { flex: none; display: inline-flex; align-items: center; gap: 6px; font: 600 12.5px var(--body); color: var(--muted); cursor: pointer; }
+.inv-w9c input { accent-color: var(--accent); margin: 0; }
+.inv-w9 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font: 14px/1.4 var(--body); color: var(--ink); }
+.inv-w9 span { overflow-wrap: anywhere; } .inv-w9 label.inv-b { display: inline-block; position: relative; letter-spacing: 0; text-transform: none; }
+.inv-w9 input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .inv-row .iv-amt { font: 600 15px var(--mono); font-variant-numeric: tabular-nums; }
 .inv-b { flex: none; font: 600 12.5px var(--body); color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
 .inv-b:hover { color: var(--ink); border-color: var(--accent); }
@@ -6963,17 +6968,40 @@ Script.complete();
   // Push to Gmail: the script makes a draft in Chase's Gmail with the PDF attached. He reads it and sends it himself.
   function invMail(v) {
     var T = invTotals(v), first = v.attn && !/@/.test(v.attn) ? v.attn.trim().split(/\s+/)[0] : "";
-    return { to: v.email || "", cc: v.cc || "", subject: "Invoice " + invNo(v.num) + (v.title ? ": " + v.title : " from " + (invMe.name || "Chasyn")),
-      body: "Hi" + (first ? " " + first : "") + ",\n\nAttached is invoice " + invNo(v.num) + " for " + invMoney(T.due, v.currency) + (v.title ? ", for " + v.title : "") + ". " +
+    return { to: v.email || "", cc: v.cc || "", w9: v.w9 === true, subject: "Invoice " + invNo(v.num) + (v.title ? ": " + v.title : " from " + (invMe.name || "Chasyn")),
+      body: "Hi" + (first ? " " + first : "") + ",\n\nAttached " + (v.w9 ? "are my W-9 and" : "is") + " invoice " + invNo(v.num) + " for " + invMoney(T.due, v.currency) + (v.title ? ", for " + v.title : "") + ". " +
         (v.due && v.due !== v.issued ? "It's due " + invDate(v.due) + "." : "It's due on receipt.") + (invMe.pay || invBankCells().length ? " Payment details are on the invoice." : "") + "\n\nLet me know if you need anything else.\n\nBest,\nChase" };
   }
+  function needW9() {
+    if ($("inv-me").hidden) $("inv-me-btn").click();
+    invSay("Add your W-9 here first, then tick Attach W-9 on the invoice.", true); $("inv-w9").scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  function paintW9() {
+    var x = $("inv-w9"); if (!x) return;
+    x.innerHTML = '<span>' + (invMe.w9 ? esc(invMe.w9) : "No W-9 added yet") + '</span><label class="inv-b">' + (invMe.w9 ? "Replace" : "Choose PDF") + '<input type="file" accept="application/pdf,.pdf"></label>' + (invMe.w9 ? '<button type="button" class="inv-b" id="inv-w9-rm">Remove</button>' : "");
+  }
+  function saveW9(body, done) {   // the file goes to the private store only the script can open; the page just keeps its name
+    var x = $("inv-w9"); x.innerHTML = "<span>Saving…</span>";
+    calPost(Object.assign({ action: "w9Save" }, body)).then(function (r) {
+      if (!r || !r.ok) throw r;
+      return invMeRef().set({ w9: r.name, updatedAt: Date.now() }, { merge: true }).then(function () { invMe.w9 = r.name; paintW9(); invSay(done); });
+    }).catch(function (r) { paintW9(); invSay((r && r.ok === false && r.error) || "Couldn't save your W-9. Try again in a moment.", true); });
+  }
   function invGmail(v, b) {
-    if (b.disabled) return; b.disabled = true; b.textContent = "Making draft…"; invSay("");
+    if (b.disabled) return;
+    if (v.w9 && !invMe.w9) { needW9(); return; }
+    b.disabled = true; b.textContent = "Making draft…"; invSay("");
     // open the window right on the click (browsers block it later), then send it to the finished email
     var w = window.open("", "_blank");
     if (w) { w.document.title = "Opening Gmail"; w.document.body.style.cssText = "font:16px system-ui;padding:40px;background:#fff;color:#333"; w.document.body.textContent = "Making your email with the invoice attached…"; }
     var back = function () { b.disabled = false; b.textContent = "Push to Gmail"; };
-    invPdf(v, true).then(function (f) { return calPost(Object.assign({ action: "invoiceDraft", pdf: f.data, name: f.name }, invMail(v))); }).then(function (r) {
+    // an invoice saved before addresses to copy existed: look up what the client asked for first, and keep it
+    var ready = v.cc === undefined && v.raw && isFinOwner() ? (w && (w.document.body.textContent = "Checking your email for who they want this sent to…"), calPost({ action: "invoiceParse", text: v.raw, today: v.issued }).then(function (r) {
+      if (!r || !r.ok || !r.mail || !r.mail.found || r.inv.client !== v.client) return;
+      var up = { cc: r.inv.cc || "", ask: r.inv.ask || "", updatedAt: Date.now() }; if (!v.email && r.inv.email) up.email = r.inv.email;
+      v = Object.assign({}, v, up); return invRef().doc(v.id).update(up);
+    }).catch(function () {})) : Promise.resolve();
+    ready.then(function () { if (w && !w.closed) w.document.body.textContent = "Making your email with the invoice attached…"; return invPdf(v, true); }).then(function (f) { return calPost(Object.assign({ action: "invoiceDraft", pdf: f.data, name: f.name }, invMail(v))); }).then(function (r) {
       back(); if (!r || !r.ok || !/^https:\/\/mail\.google\.com\//.test(r.link || "")) throw 0;
       invSay(""); if (w && !w.closed) { w.opener = null; w.location.href = r.link; }
       var m = $("inv-msg"); m.hidden = false;
@@ -7007,7 +7035,7 @@ Script.complete();
     return {
       num: v.num, client: s(v.client, 120), attn: s(v.attn, 120), email: s(v.email, 120), address: s(v.address, 300), issued: v.issued, due: v.due || "", currency: v.currency || "USD",
       items: (v.items || []).slice(0, 40).map(function (i) { return { desc: s(i.desc, 120), detail: s(i.detail, 200), qty: Math.max(0, +i.qty || 0), rate: m(i.rate) }; }),
-      discount: m(v.discount), taxRate: Math.min(100, Math.max(0, +v.taxRate || 0)), paid: m(v.paid), note: s(v.note, 600), title: s(v.title, 140), late: s(v.late, 200), cc: s(v.cc, 400), ask: s(v.ask, 260), status: v.status === "paid" ? "paid" : "open",
+      discount: m(v.discount), taxRate: Math.min(100, Math.max(0, +v.taxRate || 0)), paid: m(v.paid), note: s(v.note, 600), title: s(v.title, 140), late: s(v.late, 200), cc: s(v.cc, 400), ask: s(v.ask, 260), w9: v.w9 === true, status: v.status === "paid" ? "paid" : "open",
       raw: s(v.raw, 2000), createdAt: v.createdAt || Date.now(), updatedAt: Date.now()
     };
   }
@@ -7040,7 +7068,7 @@ Script.complete();
     if (!m) return "";
     if (!m.found) return '<div class="pay-mail miss">' + MAILICON + '<div>' + esc(m.summary) + '</div></div>';
     return (m.check ? '<div class="pay-mail inv-check" role="alert"><div><b>Check this first.</b> ' + esc(m.check) + '</div></div>' : "") +
-      '<div class="pay-mail">' + MAILICON + '<div><b>Found it in your email.</b> ' + esc(m.summary) + (m.subject ? '<small>' + esc(m.subject) + '</small>' : "") + (m.send ? '<small><b>When you send it:</b> ' + esc(m.send) + '</small>' : "") + '</div>' +
+      '<div class="pay-mail">' + MAILICON + '<div><b>Found it in your email.</b> ' + esc(m.summary) + (m.subject ? '<small>' + esc(m.subject) + '</small>' : "") + (m.quote ? '<small><b>' + esc(m.quoteBy || "They") + ' wrote:</b> \u201c' + esc(m.quote) + '\u201d</small>' : "") + (m.send ? '<small><b>When you send it:</b> ' + esc(m.send) + '</small>' : "") + '</div>' +
       (/^https:\/\/mail\.google\.com\//.test(m.link || "") ? '<a href="' + esc(m.link) + '" target="_blank" rel="noopener">Open email</a>' : "") + '</div>';
   }
   function paintInv() { if (invDraft && $("inv-pages")) $("inv-pages").innerHTML = invSvg(invDraft); }
@@ -7067,7 +7095,7 @@ Script.complete();
       var T = invTotals(v), paid = v.status === "paid", late = !paid && v.due && v.due < today;
       return '<div class="inv-row" data-id="' + esc(v.id) + '"><button type="button" class="iv-main" data-inv="open"><b>' + esc(v.client) + '</b><small' + (late ? ' class="late"' : "") + '>' + invNo(v.num) + ", " + (paid ? "issued " + invDate(v.issued) : (late ? "was due " : "due ") + (v.due ? invDate(v.due) : "on receipt")) + '</small></button>' +
         '<span class="iv-amt">' + invMoney(paid ? T.due + T.paid : T.due, v.currency) + '</span><button type="button" class="inv-b' + (paid ? " is-paid" : "") + '" data-inv="status" aria-pressed="' + paid + '">' + (paid ? "Paid" : "Mark paid") + '</button>' +
-        '<button type="button" class="inv-b" data-inv="dl">PDF</button>' + (isFinOwner() && !paid ? '<button type="button" class="inv-b" data-inv="gmail">Push to Gmail</button>' : "") + '<button type="button" class="inv-b" data-inv="del">Delete</button></div>';
+        '<button type="button" class="inv-b" data-inv="dl">PDF</button>' + (isFinOwner() && !paid ? '<button type="button" class="inv-b" data-inv="gmail">Push to Gmail</button><label class="inv-w9c"><input type="checkbox"' + (v.w9 ? " checked" : "") + '>Attach W-9</label>' : "") + '<button type="button" class="inv-b" data-inv="del">Delete</button></div>';
     }).join("");
   }
   $("inv-list").addEventListener("click", function (e) {
@@ -7132,8 +7160,29 @@ Script.complete();
       '<label class="wide">Bank name<input name="bank" autocomplete="off" maxlength="80" value="' + esc(invMe.bank) + '"></label><label class="wide">Name on account<input name="holder" autocomplete="off" maxlength="80" value="' + esc(invMe.holder) + '"></label>' +
       '<label class="wide">SWIFT / BIC (for clients outside the US)<input name="swift" autocomplete="off" maxlength="14" value="' + esc(invMe.swift) + '"></label></div>' +
       '<div class="fin-hint" style="margin:0">These show on every unpaid invoice, so anyone you send one to will see them. Leave them blank to turn bank transfer off.</div>' +
+      '<div class="pay-form-h"><b>W-9 (optional)</b></div><div class="inv-w9" id="inv-w9"></div>' +
+      '<div class="fin-hint" style="margin:0">Kept private. It only goes out on invoices where you tick Attach W-9.</div>' +
       '<div class="pay-form-f"><span class="pay-raw"></span><button type="submit" class="fin-go">Save</button></div>';
+    paintW9();
   });
+  $("inv-list").addEventListener("change", function (e) {   // Attach W-9
+    var c = e.target.closest(".inv-w9c input"); if (!c) return;
+    if (c.checked && !invMe.w9) { c.checked = false; needW9(); return; }
+    invRef().doc(c.closest(".inv-row").dataset.id).update({ w9: c.checked, updatedAt: Date.now() }).catch(function () { c.checked = !c.checked; invSay("Couldn't save that. Try again in a moment.", true); });
+  });
+  $("inv-me").addEventListener("change", function (e) {
+    var f = e.target.type === "file" && e.target.files[0]; if (!f) return;
+    if (f.size > 700000) { invSay("That file is too big. Choose a PDF smaller than 700 KB.", true); e.target.value = ""; return; }
+    var rd = new FileReader();
+    rd.onload = function () {
+      var data = String(rd.result).split(",")[1] || "";
+      if (data.slice(0, 5) !== "JVBER") { invSay("That isn't a PDF. Choose your W-9 as a PDF.", true); paintW9(); return; }
+      saveW9({ pdf: data, name: f.name }, "Your W-9 is saved. Tick Attach W-9 on any invoice that needs it.");
+    };
+    rd.onerror = function () { invSay("Couldn't read that file. Try choosing it again.", true); };
+    rd.readAsDataURL(f);
+  });
+  $("inv-me").addEventListener("click", function (e) { if (e.target.id === "inv-w9-rm") saveW9({ remove: true }, "Your W-9 is removed."); });
   $("inv-me").addEventListener("input", function (e) {
     if (e.target.id !== "inv-paste") return;
     var got = invBankPaste(e.target.value), f = this; if (!got) return;
@@ -7151,6 +7200,7 @@ Script.complete();
       if (!invRoutingOK(d.routing)) { invSay("That routing number doesn't look right. It should be the 9 digits from your bank.", true); return; }
       if (!/^\d{4,17}$/.test(d.account)) { invSay("That account number doesn't look right. It should be 4 to 17 digits.", true); return; }
     }
+    if (invMe.w9) d.w9 = invMe.w9;
     invMeRef().set(d).then(function () { f.hidden = true; $("inv-me-btn").setAttribute("aria-expanded", "false"); invSay("Your details are saved."); }, function () { invSay("Couldn't save your details. Try again in a moment.", true); });
   });
 

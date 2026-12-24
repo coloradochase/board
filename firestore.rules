@@ -273,10 +273,12 @@ service cloud.firestore {
     }
     // Charges waiting for Chase's check or X (added by Claude from bank data), grouped into one payment once reviewed.
     // Invoices: same people as Finances. finance/invoice holds Chase's billing details; only he can change them.
+    // finance/w9 (the W-9 file itself) has no rule on purpose: only the Apps Script can open it. 'w9' below is just the file's name.
     match /finance/invoice {
       allow read: if isFinance();
       allow write: if isFinanceOwner()
-        && request.resource.data.keys().hasOnly(['name', 'place', 'email', 'pay', 'bank', 'holder', 'routing', 'account', 'swift', 'late', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['name', 'place', 'email', 'pay', 'bank', 'holder', 'routing', 'account', 'swift', 'late', 'w9', 'updatedAt'])
+        && request.resource.data.get('w9', '') is string && request.resource.data.get('w9', '').size() <= 100
         && request.resource.data.get('swift', '') is string && request.resource.data.get('swift', '').matches('^([A-Z0-9]{8}|[A-Z0-9]{11})?$')
         && request.resource.data.get('late', '') is string && request.resource.data.get('late', '').size() <= 200
         && request.resource.data.get('name', '') is string && request.resource.data.get('name', '').size() <= 80
@@ -293,7 +295,7 @@ service cloud.firestore {
       allow create, update: if isFinance() && validInvoice(request.resource.data);
     }
     function validInvoice(d) {
-      return d.keys().hasOnly(['num', 'client', 'attn', 'email', 'address', 'issued', 'due', 'currency', 'items', 'discount', 'taxRate', 'paid', 'note', 'title', 'late', 'status', 'raw', 'cc', 'ask', 'createdAt', 'updatedAt'])
+      return d.keys().hasOnly(['num', 'client', 'attn', 'email', 'address', 'issued', 'due', 'currency', 'items', 'discount', 'taxRate', 'paid', 'note', 'title', 'late', 'status', 'raw', 'cc', 'ask', 'w9', 'createdAt', 'updatedAt'])
         && d.num is int && d.num > 0 && d.num < 1000000
         && d.client is string && d.client.size() <= 120
         && d.get('attn', '') is string && d.get('attn', '').size() <= 120
@@ -310,6 +312,7 @@ service cloud.firestore {
         && d.get('title', '') is string && d.get('title', '').size() <= 140
         && d.get('late', '') is string && d.get('late', '').size() <= 200
         && d.get('cc', '') is string && d.get('cc', '').size() <= 400
+        && d.get('w9', false) is bool
         && d.get('ask', '') is string && d.get('ask', '').size() <= 260
         && d.get('raw', '') is string && d.get('raw', '').size() <= 2000
         && d.status in ['open', 'paid'];
