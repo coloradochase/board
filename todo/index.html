@@ -1134,6 +1134,8 @@ body:not([data-tab="finance"]) .fin { display: none; }
 .inv-pages { display: flex; flex-direction: column; gap: 12px; position: sticky; top: 62px; }
 .inv-pages svg { display: block; width: 100%; height: auto; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
 .inv-msg { font-size: 13px; color: var(--muted); }
+.inv-msg a { color: var(--accent); font-weight: 600; white-space: nowrap; }
+.inv-b:disabled { opacity: .6; cursor: default; }
 .inv-msg.bad { color: var(--urgent); }
 .inv-list { background: var(--sheet); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
 .inv-row { display: flex; align-items: center; gap: 8px 12px; padding: 11px 12px 11px 16px; border-top: 1px solid var(--line); }
@@ -6958,7 +6960,27 @@ Script.complete();
       s.onload = function () { ok(); }; s.onerror = function () { invLib = null; s.remove(); no(new Error("pdf")); }; document.head.appendChild(s);
     });
   }
-  function invPdf(v) {
+  // Push to Gmail: the script makes a draft in Chase's Gmail with the PDF attached. He reads it and sends it himself.
+  function invMail(v) {
+    var T = invTotals(v), first = v.attn && !/@/.test(v.attn) ? v.attn.trim().split(/\s+/)[0] : "";
+    return { to: v.email || "", cc: v.cc || "", subject: "Invoice " + invNo(v.num) + (v.title ? ": " + v.title : " from " + (invMe.name || "Chasyn")),
+      body: "Hi" + (first ? " " + first : "") + ",\n\nAttached is invoice " + invNo(v.num) + " for " + invMoney(T.due, v.currency) + (v.title ? ", for " + v.title : "") + ". " +
+        (v.due && v.due !== v.issued ? "It's due " + invDate(v.due) + "." : "It's due on receipt.") + (invMe.pay || invBankCells().length ? " Payment details are on the invoice." : "") + "\n\nLet me know if you need anything else.\n\nBest,\nChase" };
+  }
+  function invGmail(v, b) {
+    if (b.disabled) return; b.disabled = true; b.textContent = "Making draft…"; invSay("");
+    var back = function () { b.disabled = false; b.textContent = "Push to Gmail"; };
+    invPdf(v, true).then(function (f) { return calPost(Object.assign({ action: "invoiceDraft", pdf: f.data, name: f.name }, invMail(v))); }).then(function (r) {
+      back(); if (!r || !r.ok || !/^https:\/\/mail\.google\.com\//.test(r.link || "")) throw 0;
+      invSay("");
+      var m = $("inv-msg"); m.hidden = false;
+      m.innerHTML = "<b>" + invNo(v.num) + " is in your Gmail drafts.</b> " + (r.to.length ? "To " + esc(r.to.join(", ")) + (r.cc.length ? ", copying " + esc(r.cc.join(", ")) : "") + "." : "It has no address yet, so add one before you send it.") +
+        (invMe.pay || invBankCells().length ? "" : " The PDF doesn't say how to pay you yet: add that in Your details and push it again.") +
+        (v.ask ? " They asked for: " + esc(v.ask) : "") + ' <a href="' + esc(r.link) + '" target="_blank" rel="noopener">Open draft</a>';
+      m.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }).catch(function () { back(); invSay("Couldn't make the Gmail draft. Try again in a moment, or download the PDF.", true); $("inv-msg").scrollIntoView({ block: "nearest" }); });
+  }
+  function invPdf(v, forMail) {
     return invPdfLib().then(function () {
       var doc = new window.jspdf.jsPDF({ unit: "pt", format: "letter", compress: true });
       doc.setProperties({ title: "Invoice " + invNo(v.num), author: invTxt(invMe.name || "Chasyn") });
@@ -6971,16 +6993,18 @@ Script.complete();
           else { doc.setFont("helvetica", o.b ? "bold" : "normal"); doc.setFontSize(o.z); doc.setTextColor(o.c); doc.text(o.s, o.x, o.y, { align: o.r ? "right" : "left" }); }
         });
       });
-      doc.save(invNo(v.num) + " " + (invTxt(v.client).replace(/[^\w &'-]+/g, "").trim().slice(0, 50) || "invoice") + ".pdf");
+      var name = invNo(v.num) + " " + (invTxt(v.client).replace(/[^\w &'-]+/g, "").trim().slice(0, 50) || "invoice") + ".pdf";
+      if (forMail) return { name: name, data: doc.output("datauristring").split("base64,")[1] };
+      doc.save(name);
       invSay(invMe.pay || invBankCells().length || !isFinOwner() || v.status === "paid" ? "" : "PDF downloaded. It doesn't say how to pay you yet: add that in Your details.");
-    }).catch(function () { invSay("Couldn't make the PDF. Check your connection and try again.", true); });
+    }).catch(function (e) { if (forMail) throw e; invSay("Couldn't make the PDF. Check your connection and try again.", true); });
   }
   function invClean(v) {   // only the fields the database allows
     var s = function (x, n) { return String(x == null ? "" : x).trim().slice(0, n); }, m = function (x) { return Math.max(0, invCents(x) / 100); };
     return {
       num: v.num, client: s(v.client, 120), attn: s(v.attn, 120), email: s(v.email, 120), address: s(v.address, 300), issued: v.issued, due: v.due || "", currency: v.currency || "USD",
       items: (v.items || []).slice(0, 40).map(function (i) { return { desc: s(i.desc, 120), detail: s(i.detail, 200), qty: Math.max(0, +i.qty || 0), rate: m(i.rate) }; }),
-      discount: m(v.discount), taxRate: Math.min(100, Math.max(0, +v.taxRate || 0)), paid: m(v.paid), note: s(v.note, 600), title: s(v.title, 140), late: s(v.late, 200), status: v.status === "paid" ? "paid" : "open",
+      discount: m(v.discount), taxRate: Math.min(100, Math.max(0, +v.taxRate || 0)), paid: m(v.paid), note: s(v.note, 600), title: s(v.title, 140), late: s(v.late, 200), cc: s(v.cc, 400), ask: s(v.ask, 260), status: v.status === "paid" ? "paid" : "open",
       raw: s(v.raw, 2000), createdAt: v.createdAt || Date.now(), updatedAt: Date.now()
     };
   }
@@ -6993,7 +7017,7 @@ Script.complete();
     $("inv-draft").innerHTML = '<div class="inv-ed"><form class="pay-form" id="inv-form" novalidate>' +
       '<div class="pay-form-h"><b id="inv-title">' + (id ? "Edit " : "New invoice ") + invNo(invDraft.num) + '</b></div>' +
       '<div class="pay-grid">' + f("Bill to", "client", "text", true, ' maxlength="120"') + f("Contact person", "attn", "text", false, ' maxlength="120"') + f("Their email", "email", "email", false, ' maxlength="120"') +
-      f("Their address", "address", "text", true, ' maxlength="300"') + f("Issued", "issued", "date") + f("Due", "due", "date") + f("Invoice number", "num", "text", true, ' inputmode="numeric" maxlength="12"') + '</div>' +
+      f("Their address", "address", "text", true, ' maxlength="300"') + f("Issued", "issued", "date") + f("Due", "due", "date") + f("Copy these emails", "cc", "text", true, ' maxlength="400" placeholder="Separate with commas (optional)"') + f("Invoice number", "num", "text", true, ' inputmode="numeric" maxlength="12"') + '</div>' +
       '<div class="pay-grid">' + f("Title", "title", "text", true, ' maxlength="140" placeholder="Project, campaign or event (optional)"') + '</div>' +
       '<div class="pf-items"><div class="pf-items-h"><span>What it\'s for</span><span>Qty and rate</span></div><div class="pf-items" id="inv-items"></div><button type="button" class="pf-add-item" data-inv="add">+ Add a line</button></div>' +
       '<div class="pay-grid">' + f("Discount", "discount", "number", false, num) + f("Tax %", "taxRate", "number", false, num) + f("Already paid", "paid", "number", false, num) + f("Currency", "currency", "text", false, ' maxlength="3"') +
@@ -7040,7 +7064,7 @@ Script.complete();
       var T = invTotals(v), paid = v.status === "paid", late = !paid && v.due && v.due < today;
       return '<div class="inv-row" data-id="' + esc(v.id) + '"><button type="button" class="iv-main" data-inv="open"><b>' + esc(v.client) + '</b><small' + (late ? ' class="late"' : "") + '>' + invNo(v.num) + ", " + (paid ? "issued " + invDate(v.issued) : (late ? "was due " : "due ") + (v.due ? invDate(v.due) : "on receipt")) + '</small></button>' +
         '<span class="iv-amt">' + invMoney(paid ? T.due + T.paid : T.due, v.currency) + '</span><button type="button" class="inv-b' + (paid ? " is-paid" : "") + '" data-inv="status" aria-pressed="' + paid + '">' + (paid ? "Paid" : "Mark paid") + '</button>' +
-        '<button type="button" class="inv-b" data-inv="dl">PDF</button><button type="button" class="inv-b" data-inv="del">Delete</button></div>';
+        '<button type="button" class="inv-b" data-inv="dl">PDF</button>' + (isFinOwner() && !paid ? '<button type="button" class="inv-b" data-inv="gmail">Push to Gmail</button>' : "") + '<button type="button" class="inv-b" data-inv="del">Delete</button></div>';
     }).join("");
   }
   $("inv-list").addEventListener("click", function (e) {
@@ -7048,6 +7072,7 @@ Script.complete();
     var id = b.closest(".inv-row").dataset.id, v = invs.filter(function (x) { return x.id === id; })[0]; if (!v) return;
     if (b.dataset.inv === "open") { invSay(""); openInv(v, id); $("inv").scrollIntoView({ behavior: "smooth", block: "start" }); }
     if (b.dataset.inv === "dl") invPdf(v);
+    if (b.dataset.inv === "gmail") invGmail(v, b);
     if (b.dataset.inv === "status") finDo((v.status === "paid" ? "reopen " : "mark paid ") + invNo(v.num), [{ ref: invRef().doc(id), upd: { status: v.status === "paid" ? "open" : "paid", updatedAt: Date.now() } }], [{ ref: invRef().doc(id), upd: { status: v.status, updatedAt: Date.now() } }]);
     if (b.dataset.inv === "del") {
       if (!b.classList.contains("sure")) { b.classList.add("sure"); b.textContent = "Sure?"; setTimeout(function () { if (b.isConnected) { b.classList.remove("sure"); b.textContent = "Delete"; } }, 3000); return; }
