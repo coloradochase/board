@@ -6969,16 +6969,19 @@ Script.complete();
   }
   function invGmail(v, b) {
     if (b.disabled) return; b.disabled = true; b.textContent = "Making draft…"; invSay("");
+    // open the window right on the click (browsers block it later), then send it to the finished email
+    var w = window.open("", "_blank");
+    if (w) { w.document.title = "Opening Gmail"; w.document.body.style.cssText = "font:16px system-ui;padding:40px;background:#fff;color:#333"; w.document.body.textContent = "Making your email with the invoice attached…"; }
     var back = function () { b.disabled = false; b.textContent = "Push to Gmail"; };
     invPdf(v, true).then(function (f) { return calPost(Object.assign({ action: "invoiceDraft", pdf: f.data, name: f.name }, invMail(v))); }).then(function (r) {
       back(); if (!r || !r.ok || !/^https:\/\/mail\.google\.com\//.test(r.link || "")) throw 0;
-      invSay("");
+      invSay(""); if (w && !w.closed) { w.opener = null; w.location.href = r.link; }
       var m = $("inv-msg"); m.hidden = false;
       m.innerHTML = "<b>" + invNo(v.num) + " is in your Gmail drafts.</b> " + (r.to.length ? "To " + esc(r.to.join(", ")) + (r.cc.length ? ", copying " + esc(r.cc.join(", ")) : "") + "." : "It has no address yet, so add one before you send it.") +
         (invMe.pay || invBankCells().length ? "" : " The PDF doesn't say how to pay you yet: add that in Your details and push it again.") +
         (v.ask ? " They asked for: " + esc(v.ask) : "") + ' <a href="' + esc(r.link) + '" target="_blank" rel="noopener">Open draft</a>';
       m.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    }).catch(function () { back(); invSay("Couldn't make the Gmail draft. Try again in a moment, or download the PDF.", true); $("inv-msg").scrollIntoView({ block: "nearest" }); });
+    }).catch(function () { back(); if (w && !w.closed) w.close(); invSay("Couldn't make the Gmail draft. Try again in a moment, or download the PDF.", true); $("inv-msg").scrollIntoView({ block: "nearest" }); });
   }
   function invPdf(v, forMail) {
     return invPdfLib().then(function () {

@@ -610,7 +610,8 @@ function invoiceDraft(req) {
   });
   if (res.getResponseCode() >= 300) { console.error('draft ' + res.getResponseCode() + ' ' + res.getContentText().slice(0, 300)); return { ok: false, error: "Gmail didn't accept the draft." }; }
   var d = JSON.parse(res.getContentText());
-  return { ok: true, to: to, cc: cc, link: 'https://mail.google.com/mail/u/0/#drafts?compose=' + d.message.id };
+  // authuser: always Chase's account. #inbox opens the email full size (#drafts opens it as a tiny bar in the corner)
+  return { ok: true, to: to, cc: cc, link: 'https://mail.google.com/mail/?authuser=' + FIN_OWNER + '#inbox?compose=' + d.message.id };
 }
 function invoiceSchema(more) {
   var S = { type: 'STRING' }, N = { type: 'NUMBER' };
