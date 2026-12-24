@@ -335,7 +335,7 @@ function doPost(e) {
       if (!financeMember(req.idToken) || tokenEmail(req.idToken) !== FIN_OWNER) return reply({ ok: false, error: 'Only Chase can make drafts in his Gmail.' });
       return reply(invoiceDraft(req));
     }
-    if (req.action === 'w9Save') {   // Finances > Invoices > Your details: keep Chase's W-9 where only this script can open it
+    if (req.action === 'w9Save') {   // Finances > Invoices > Chasyn's information: keep Chase's W-9 where only this script can open it
       if (!financeMember(req.idToken) || tokenEmail(req.idToken) !== FIN_OWNER) return reply({ ok: false, error: 'Only Chase can change his W-9.' });
       if (req.remove) { deleteDoc('finance/w9'); return reply({ ok: true, name: '' }); }
       var w9 = String(req.pdf || '');
@@ -608,7 +608,7 @@ function invoiceDraft(req) {
   var files = [{ name: pdfName(req.name, 'invoice.pdf'), pdf: pdf }];
   if (req.w9 === true) {
     var w9 = getDoc('finance/w9');
-    if (!w9 || !w9.pdf) return { ok: false, error: 'Add your W-9 in Your details first.' };   // never a draft that says it's attached when it isn't
+    if (!w9 || !w9.pdf) return { ok: false, error: 'Add your W-9 in Chasyn information first.' };   // never a draft that says it's attached when it isn't
     files.push({ name: pdfName(w9.name, 'W-9.pdf'), pdf: String(w9.pdf) });
   }
   var line = 'inv' + Utilities.getUuid().replace(/-/g, '');

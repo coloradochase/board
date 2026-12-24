@@ -1149,6 +1149,13 @@ body:not([data-tab="finance"]) .fin { display: none; }
 .inv-w9 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font: 14px/1.4 var(--body); color: var(--ink); }
 .inv-w9 span { overflow-wrap: anywhere; } .inv-w9 label.inv-b { display: inline-block; position: relative; letter-spacing: 0; text-transform: none; }
 .inv-w9 input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.inv-mebar { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; font: 14px/1.4 var(--body); color: var(--ink); background: var(--sheet); border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; margin: 10px 0; cursor: pointer; }
+.inv-mebar b { font-weight: 600; flex: none; } .inv-mebar span { flex: 1; min-width: 0; text-align: right; font-size: 12.5px; color: var(--muted); }
+.inv-mebar span.miss { color: var(--urgent); }
+.inv-mebar svg { flex: none; width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s; }
+.inv-mebar[aria-expanded="true"] svg { transform: rotate(90deg); }
+#inv-me { margin-bottom: 12px; } #inv-me .pay-form-f { flex-wrap: wrap; }
+.inv-me-msg { flex: 1; min-width: 180px; font-size: 13px; line-height: 1.4; color: var(--muted); } .inv-me-msg.bad { color: var(--urgent); }
 .inv-row .iv-amt { font: 600 15px var(--mono); font-variant-numeric: tabular-nums; }
 .inv-b { flex: none; font: 600 12.5px var(--body); color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
 .inv-b:hover { color: var(--ink); border-color: var(--accent); }
@@ -1791,7 +1798,8 @@ body.song-full-open { overflow: hidden; }
     <div class="fin-people" id="fin-people"></div>
     <div class="fin-foot"><button type="button" class="fin-csv" id="fin-csv">Download all as a spreadsheet (CSV)</button></div>
     <section class="inv" id="inv" aria-labelledby="inv-h">
-      <div class="inv-top"><h2 id="inv-h">Invoices</h2><button type="button" class="fin-acc-btn" id="inv-me-btn" aria-expanded="false" hidden>Your details</button></div>
+      <div class="inv-top"><h2 id="inv-h">Invoices</h2></div>
+      <button type="button" class="inv-mebar" id="inv-me-btn" aria-expanded="false" aria-controls="inv-me" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg><b>Chasyn's information</b><span id="inv-me-sum"></span></button>
       <form class="pay-form" id="inv-me" hidden></form>
       <form class="fin-quick" id="inv-quick">
         <textarea id="inv-text" rows="1" maxlength="2000" placeholder="Describe the invoice" aria-label="Describe an invoice"></textarea>
@@ -6765,22 +6773,29 @@ Script.complete();
   });
 
   // ---------- Invoices (bottom of Finances): a plain note becomes an invoice, AI fills it in, the page does the math ----------
-  var invs = [], invMe = {}, invUnsubs = [], invDraft = null, invId = null, invLogo = "", invBusy = false;
+  var invs = [], invMe = {}, invMeOn = false, invNoPay = "", invUnsubs = [], invDraft = null, invId = null, invLogo = "", invBusy = false;
   function invRef() { return col.firestore.collection("invoices"); }
   function invMeRef() { return col.firestore.collection("finance").doc("invoice"); }
   function startInv() {
     $("inv-me-btn").hidden = !isFinOwner();
     invUnsubs = [
       invRef().onSnapshot(function (s) { invs = s.docs.map(function (d) { return Object.assign({}, d.data(), { id: d.id }); }); renderInvs(); }, function () { invSay("Couldn't load your invoices. Reload to try again.", true); }),
-      invMeRef().onSnapshot(function (d) { invMe = (d.exists && d.data()) || {}; paintInv(); }, function () {})
+      invMeRef().onSnapshot(function (d) { var first = !invMeOn; invMeOn = true; invMe = (d.exists && d.data()) || {}; paintInv(); paintMe();
+        if (first && isFinOwner() && (invMissing().length || !$("inv-me").hidden)) openMe(true);   // open by itself until the address and bank info are in
+      }, function () {})
     ];
     invLoadLogo();
   }
   function stopInv() {
     invUnsubs.forEach(function (u) { try { u(); } catch (e) {} });
-    invUnsubs = []; invs = []; invMe = {}; invDraft = null; invId = null;
+    invUnsubs = []; invs = []; invMe = {}; invMeOn = false; invDraft = null; invId = null;
     $("inv-draft").innerHTML = ""; $("inv-list").innerHTML = ""; $("inv-me").hidden = true; $("inv-me").innerHTML = ""; $("inv-text").value = ""; invSay("");
   }
+  function invMissing() { return (invMe.place ? [] : ["address"]).concat(invMe.pay || invBankCells().length ? [] : ["bank info"]); }
+  function paintMe() {
+    var m = invMissing(), x = $("inv-me-sum"); x.textContent = m.length ? "Missing: " + m.join(" and ") : "Address and payment info are on your invoices"; x.classList.toggle("miss", !!m.length);
+  }
+  function meSay(t, bad) { var m = $("inv-me-msg"); if (m) { m.textContent = t || ""; m.classList.toggle("bad", !!bad); } }
   function invSay(t, bad) { var m = $("inv-msg"); m.textContent = t || ""; m.hidden = !t; m.classList.toggle("bad", !!bad); }
   // the site logo, drawn in black for paper
   function invLoadLogo() {
@@ -6973,8 +6988,8 @@ Script.complete();
         (v.due && v.due !== v.issued ? "It's due " + invDate(v.due) + "." : "It's due on receipt.") + (invMe.pay || invBankCells().length ? " Payment details are on the invoice." : "") + "\n\nLet me know if you need anything else.\n\nBest,\nChase" };
   }
   function needW9() {
-    if ($("inv-me").hidden) $("inv-me-btn").click();
-    invSay("Add your W-9 here first, then tick Attach W-9 on the invoice.", true); $("inv-w9").scrollIntoView({ behavior: "smooth", block: "center" });
+    if ($("inv-me").hidden) openMe(true);
+    invSay("Add your W-9 in Chasyn's information first, then tick Attach W-9 on the invoice.", true); $("inv-w9").scrollIntoView({ behavior: "smooth", block: "center" });
   }
   function paintW9() {
     var x = $("inv-w9"); if (!x) return;
@@ -6990,6 +7005,10 @@ Script.complete();
   function invGmail(v, b) {
     if (b.disabled) return;
     if (v.w9 && !invMe.w9) { needW9(); return; }
+    if (invMissing().indexOf("bank info") >= 0 && invNoPay !== v.id) {   // stop once, so an invoice never goes out by accident without a way to pay it
+      invNoPay = v.id; openMe(true); meSay("Add your bank info and click Save, so the invoice says how to pay you. To send it without, click Push to Gmail again.", true);
+      $("inv-me-btn").scrollIntoView({ behavior: "smooth", block: "start" }); return;
+    }
     b.disabled = true; b.textContent = "Making draft…"; invSay("");
     // open the window right on the click (browsers block it later), then send it to the finished email
     var w = window.open("", "_blank");
@@ -7006,7 +7025,7 @@ Script.complete();
       invSay(""); if (w && !w.closed) { w.opener = null; w.location.href = r.link; }
       var m = $("inv-msg"); m.hidden = false;
       m.innerHTML = "<b>" + invNo(v.num) + " is in your Gmail drafts.</b> " + (r.to.length ? "To " + esc(r.to.join(", ")) + (r.cc.length ? ", copying " + esc(r.cc.join(", ")) : "") + "." : "It has no address yet, so add one before you send it.") +
-        (invMe.pay || invBankCells().length ? "" : " The PDF doesn't say how to pay you yet: add that in Your details and push it again.") +
+        (invMe.pay || invBankCells().length ? "" : " The PDF doesn't say how to pay you yet: add that in Chasyn's information and push it again.") +
         (v.ask ? " They asked for: " + esc(v.ask) : "") + ' <a href="' + esc(r.link) + '" target="_blank" rel="noopener">Open draft</a>';
       m.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }).catch(function () { back(); if (w && !w.closed) w.close(); invSay("Couldn't make the Gmail draft. Try again in a moment, or download the PDF.", true); $("inv-msg").scrollIntoView({ block: "nearest" }); });
@@ -7027,7 +7046,7 @@ Script.complete();
       var name = invNo(v.num) + " " + (invTxt(v.client).replace(/[^\w &'-]+/g, "").trim().slice(0, 50) || "invoice") + ".pdf";
       if (forMail) return { name: name, data: doc.output("datauristring").split("base64,")[1] };
       doc.save(name);
-      invSay(invMe.pay || invBankCells().length || !isFinOwner() || v.status === "paid" ? "" : "PDF downloaded. It doesn't say how to pay you yet: add that in Your details.");
+      invSay(invMe.pay || invBankCells().length || !isFinOwner() || v.status === "paid" ? "" : "PDF downloaded. It doesn't say how to pay you yet: add that in Chasyn's information.");
     }).catch(function (e) { if (forMail) throw e; invSay("Couldn't make the PDF. Check your connection and try again.", true); });
   }
   function invClean(v) {   // only the fields the database allows
@@ -7147,24 +7166,25 @@ Script.complete();
     calPost({ action: "invoiceParse", text: text, today: today }).then(function (r) { done(r && r.ok && r.inv, r && r.mail); }, function () { done(null); });
   });
   // the "From" and "How to pay" parts, the same on every invoice (only Chase can change them)
-  $("inv-me-btn").addEventListener("click", function () {
-    var f = $("inv-me"), open = f.hidden; f.hidden = !open; this.setAttribute("aria-expanded", String(open)); if (!open) return;
-    f.innerHTML = '<div class="pay-form-h"><b>Your details, shown on every invoice</b></div><div class="pay-grid">' +
+  $("inv-me-btn").addEventListener("click", function () { openMe($("inv-me").hidden); });
+  function openMe(open) {
+    var f = $("inv-me"); f.hidden = !open; $("inv-me-btn").setAttribute("aria-expanded", String(open)); if (!open) return;
+    f.innerHTML = '<div class="pay-form-h"><b>Name and address</b></div><div class="pay-grid">' +
       '<label class="wide">Name<input name="name" maxlength="80" value="' + esc(invMe.name || "Chasyn") + '"></label><label class="wide">Billing email<input name="email" type="email" maxlength="120" value="' + esc(invMe.email) + '"></label>' +
-      '<label class="wide">City or address<textarea class="inv-ta" name="place" maxlength="200">' + esc(invMe.place || "Denver, Colorado") + '</textarea></label>' +
-      '<label class="wide">How to Pay<textarea class="inv-ta" name="pay" maxlength="600" placeholder="One per line, like&#10;Venmo: @yourname&#10;Zelle: you@email.com">' + esc(invMe.pay) + '</textarea></label></div>' +
-      '<div class="pay-grid"><label class="wide">Late fee wording<input name="late" maxlength="200" value="' + esc(invLate()) + '"></label></div>' +
-      '<div class="pay-form-h"><b>Bank transfer (optional)</b></div><div class="pay-grid">' +
+      '<label class="wide">Your address<textarea class="inv-ta" name="place" maxlength="200" autocomplete="off" placeholder="Street address&#10;City, state, ZIP">' + esc(invMe.place) + '</textarea></label></div>' +
+      '<div class="pay-form-h"><b>Banking info</b></div><div class="pay-grid">' +
       '<label class="wide" style="grid-column:1/-1">Quick fill<textarea class="inv-ta" id="inv-paste" autocomplete="off" placeholder="Paste all your bank info here and the boxes below fill in"></textarea></label>' +
       '<label class="wide">Routing number<input name="routing" inputmode="numeric" autocomplete="off" maxlength="12" value="' + esc(invMe.routing) + '"></label><label class="wide">Account number<input name="account" inputmode="numeric" autocomplete="off" maxlength="24" value="' + esc(invMe.account) + '"></label>' +
       '<label class="wide">Bank name<input name="bank" autocomplete="off" maxlength="80" value="' + esc(invMe.bank) + '"></label><label class="wide">Name on account<input name="holder" autocomplete="off" maxlength="80" value="' + esc(invMe.holder) + '"></label>' +
-      '<label class="wide">SWIFT / BIC (for clients outside the US)<input name="swift" autocomplete="off" maxlength="14" value="' + esc(invMe.swift) + '"></label></div>' +
+      '<label class="wide">SWIFT / BIC (for clients outside the US)<input name="swift" autocomplete="off" maxlength="14" value="' + esc(invMe.swift) + '"></label>' +
+      '<label class="wide">Other ways to pay (optional)<textarea class="inv-ta" name="pay" maxlength="600" placeholder="One per line, like&#10;Venmo: @yourname&#10;Zelle: you@email.com">' + esc(invMe.pay) + '</textarea></label></div>' +
       '<div class="fin-hint" style="margin:0">These show on every unpaid invoice, so anyone you send one to will see them. Leave them blank to turn bank transfer off.</div>' +
+      '<div class="pay-form-h"><b>Late fee</b></div><div class="pay-grid"><label class="wide" style="grid-column:1/-1">Wording on new invoices<input name="late" maxlength="200" value="' + esc(invLate()) + '"></label></div>' +
       '<div class="pay-form-h"><b>W-9 (optional)</b></div><div class="inv-w9" id="inv-w9"></div>' +
       '<div class="fin-hint" style="margin:0">Kept private. It only goes out on invoices where you tick Attach W-9.</div>' +
-      '<div class="pay-form-f"><span class="pay-raw"></span><button type="submit" class="fin-go">Save</button></div>';
+      '<div class="pay-form-f"><span class="inv-me-msg" id="inv-me-msg" role="status"></span><button type="submit" class="fin-go">Save</button></div>';
     paintW9();
-  });
+  }
   $("inv-list").addEventListener("change", function (e) {   // Attach W-9
     var c = e.target.closest(".inv-w9c input"); if (!c) return;
     if (c.checked && !invMe.w9) { c.checked = false; needW9(); return; }
@@ -7184,24 +7204,25 @@ Script.complete();
   });
   $("inv-me").addEventListener("click", function (e) { if (e.target.id === "inv-w9-rm") saveW9({ remove: true }, "Your W-9 is removed."); });
   $("inv-me").addEventListener("input", function (e) {
-    if (e.target.id !== "inv-paste") return;
+    if (e.target.id !== "inv-paste") { meSay(e.target.type === "file" ? "" : "Not saved yet."); return; }
     var got = invBankPaste(e.target.value), f = this; if (!got) return;
     Object.keys(got).forEach(function (k) { f.elements[k].value = got[k]; });
-    e.target.value = ""; invSay("Filled in from your paste. Check the numbers, then click Save.");
+    e.target.value = ""; meSay("Not saved yet. Check the numbers, then click Save.", true);
   });
   $("inv-me").addEventListener("submit", function (e) {
     e.preventDefault(); var f = this, d = { updatedAt: Date.now() };
     ["name", "place", "email", "pay", "late", "bank", "holder"].forEach(function (k) { d[k] = f.elements[k].value.trim(); });
     ["routing", "account"].forEach(function (k) { d[k] = f.elements[k].value.replace(/[\s-]/g, ""); });
     d.swift = f.elements.swift.value.replace(/\s/g, "").toUpperCase();
-    if (d.swift && !/^([A-Z0-9]{8}|[A-Z0-9]{11})$/.test(d.swift)) { invSay("That SWIFT code doesn't look right. It should be 8 or 11 letters and numbers.", true); return; }
+    if (d.swift && !/^([A-Z0-9]{8}|[A-Z0-9]{11})$/.test(d.swift)) { meSay("That SWIFT code doesn't look right. It should be 8 or 11 letters and numbers.", true); return; }
     if (d.routing || d.account) {
-      if (!d.routing || !d.account) { invSay("Bank transfer needs both a routing number and an account number.", true); return; }
-      if (!invRoutingOK(d.routing)) { invSay("That routing number doesn't look right. It should be the 9 digits from your bank.", true); return; }
-      if (!/^\d{4,17}$/.test(d.account)) { invSay("That account number doesn't look right. It should be 4 to 17 digits.", true); return; }
+      if (!d.routing || !d.account) { meSay("Bank transfer needs both a routing number and an account number.", true); return; }
+      if (!invRoutingOK(d.routing)) { meSay("That routing number doesn't look right. It should be the 9 digits from your bank.", true); return; }
+      if (!/^\d{4,17}$/.test(d.account)) { meSay("That account number doesn't look right. It should be 4 to 17 digits.", true); return; }
     }
     if (invMe.w9) d.w9 = invMe.w9;
-    invMeRef().set(d).then(function () { f.hidden = true; $("inv-me-btn").setAttribute("aria-expanded", "false"); invSay("Your details are saved."); }, function () { invSay("Couldn't save your details. Try again in a moment.", true); });
+    var btn = f.querySelector("button[type=submit]"); btn.disabled = true; meSay("Saving…");
+    invMeRef().set(d).then(function () { invMe = d; invNoPay = ""; paintMe(); paintInv(); openMe(false); invSay("Saved. Your information is on every unpaid invoice now, including the ones you already made."); }, function () { btn.disabled = false; meSay("Couldn't save. Try again in a moment.", true); });
   });
 
   // ---------- Music share link ----------
