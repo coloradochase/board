@@ -6835,10 +6835,27 @@ Script.complete();
   }
   function invBankCells() {   // bank transfer details, always on their own row
     if (!invMe.routing || !invMe.account) return [];
-    var c = [{ label: "Routing number", value: invMe.routing, w: 84, at: 0 }, { label: "Account number", value: invMe.account, w: 120, at: 96 }];
-    if (invMe.bank) c.push({ label: "Bank", value: invMe.bank, w: 112, at: 228 });
-    if (invMe.holder) c.push({ label: "Name on account", value: invMe.holder, w: 112, at: invMe.bank ? 352 : 228 });
+    var all = [["Routing number", invMe.routing], ["Account number", invMe.account], ["Bank", invMe.bank], ["Name on account", invMe.holder], ["SWIFT / BIC", invMe.swift]].filter(function (x) { return x[1]; })
+      .map(function (x) { return { label: x[0], value: x[1], w: Math.min(130, Math.ceil(Math.max(invWidth(x[0], 9), invWidth(invTxt(x[1]), 11.5, true))) + 2) }; });
+    var c = [], row = [], sum = 0, W = 464, put = function () {   // spread each row out, but not too far
+      var gap = row.length > 1 ? Math.min(30, (W - sum) / (row.length - 1)) : 0, at = 0;
+      row.forEach(function (x) { x.at = at; at += x.w + gap; c.push(x); }); row = []; sum = 0;
+    };
+    all.forEach(function (x) { if (row.length && sum + x.w + row.length * 14 > W) put(); row.push(x); sum += x.w; });
+    put();
     return c;
+  }
+  // Pull bank details out of pasted text, even if several labels ended up on one line
+  function invBankPaste(text) {
+    var keys = [["holder", "account holder|account name|name on account|beneficiary"], ["account", "account number|account no\\.?|account #|acct\\.? ?(?:number|no\\.?|#)?"], ["routing", "routing number|routing no\\.?|routing #|routing|aba"], ["swift", "swift ?\\/ ?bic|swift code|swift|bic"], ["bank", "bank name|bank"]];
+    var re = new RegExp("(?:^|\\s)(" + keys.map(function (k) { return k[1]; }).join("|") + ")\\s*[:#]\\s*", "gi"), hits = [], m, out = {};
+    while ((m = re.exec(text))) hits.push({ k: m[1], from: m.index, to: re.lastIndex });
+    hits.forEach(function (h, i) {
+      var val = text.slice(h.to, i + 1 < hits.length ? hits[i + 1].from : text.length).trim().split(/\r?\n/)[0].trim();
+      var key = keys.filter(function (k) { return new RegExp("^(?:" + k[1] + ")$", "i").test(h.k); })[0][0];
+      if (val && !out[key]) out[key] = key === "swift" ? val.replace(/\s/g, "").toUpperCase() : key === "account" || key === "routing" ? val.replace(/[^0-9]/g, "") : val.slice(0, 80);
+    });
+    return out.account || out.routing ? out : null;
   }
   // US routing numbers carry a check digit, so a typo can be caught before a client sends money to the wrong place
   function invRoutingOK(r) { var s = 0; if (!/^\d{9}$/.test(r) || +r === 0) return false; for (var i = 0; i < 9; i++) s += +r[i] * [3, 7, 1][i % 3]; return s % 10 === 0; }
@@ -7068,15 +7085,25 @@ Script.complete();
       '<label class="wide">How to Pay<textarea class="inv-ta" name="pay" maxlength="600" placeholder="One per line, like&#10;Venmo: @yourname&#10;Zelle: you@email.com">' + esc(invMe.pay) + '</textarea></label></div>' +
       '<div class="pay-grid"><label class="wide">Late fee wording<input name="late" maxlength="200" value="' + esc(invLate()) + '"></label></div>' +
       '<div class="pay-form-h"><b>Bank transfer (optional)</b></div><div class="pay-grid">' +
+      '<label class="wide" style="grid-column:1/-1">Quick fill<textarea class="inv-ta" id="inv-paste" autocomplete="off" placeholder="Paste all your bank info here and the boxes below fill in"></textarea></label>' +
       '<label class="wide">Routing number<input name="routing" inputmode="numeric" autocomplete="off" maxlength="12" value="' + esc(invMe.routing) + '"></label><label class="wide">Account number<input name="account" inputmode="numeric" autocomplete="off" maxlength="24" value="' + esc(invMe.account) + '"></label>' +
-      '<label class="wide">Bank name<input name="bank" autocomplete="off" maxlength="80" value="' + esc(invMe.bank) + '"></label><label class="wide">Name on account<input name="holder" autocomplete="off" maxlength="80" value="' + esc(invMe.holder) + '"></label></div>' +
+      '<label class="wide">Bank name<input name="bank" autocomplete="off" maxlength="80" value="' + esc(invMe.bank) + '"></label><label class="wide">Name on account<input name="holder" autocomplete="off" maxlength="80" value="' + esc(invMe.holder) + '"></label>' +
+      '<label class="wide">SWIFT / BIC (for clients outside the US)<input name="swift" autocomplete="off" maxlength="14" value="' + esc(invMe.swift) + '"></label></div>' +
       '<div class="fin-hint" style="margin:0">These show on every unpaid invoice, so anyone you send one to will see them. Leave them blank to turn bank transfer off.</div>' +
       '<div class="pay-form-f"><span class="pay-raw"></span><button type="submit" class="fin-go">Save</button></div>';
+  });
+  $("inv-me").addEventListener("input", function (e) {
+    if (e.target.id !== "inv-paste") return;
+    var got = invBankPaste(e.target.value), f = this; if (!got) return;
+    Object.keys(got).forEach(function (k) { f.elements[k].value = got[k]; });
+    e.target.value = ""; invSay("Filled in from your paste. Check the numbers, then click Save.");
   });
   $("inv-me").addEventListener("submit", function (e) {
     e.preventDefault(); var f = this, d = { updatedAt: Date.now() };
     ["name", "place", "email", "pay", "late", "bank", "holder"].forEach(function (k) { d[k] = f.elements[k].value.trim(); });
     ["routing", "account"].forEach(function (k) { d[k] = f.elements[k].value.replace(/[\s-]/g, ""); });
+    d.swift = f.elements.swift.value.replace(/\s/g, "").toUpperCase();
+    if (d.swift && !/^([A-Z0-9]{8}|[A-Z0-9]{11})$/.test(d.swift)) { invSay("That SWIFT code doesn't look right. It should be 8 or 11 letters and numbers.", true); return; }
     if (d.routing || d.account) {
       if (!d.routing || !d.account) { invSay("Bank transfer needs both a routing number and an account number.", true); return; }
       if (!invRoutingOK(d.routing)) { invSay("That routing number doesn't look right. It should be the 9 digits from your bank.", true); return; }
