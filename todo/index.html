@@ -6832,6 +6832,15 @@ Script.complete();
       return m ? { label: m[1].trim(), value: m[2].trim() } : { label: "", value: l };
     });
   }
+  function invBankCells() {   // bank transfer details, always on their own row
+    if (!invMe.routing || !invMe.account) return [];
+    var c = [{ label: "Routing number", value: invMe.routing, w: 84, at: 0 }, { label: "Account number", value: invMe.account, w: 120, at: 96 }];
+    if (invMe.bank) c.push({ label: "Bank", value: invMe.bank, w: 112, at: 228 });
+    if (invMe.holder) c.push({ label: "Name on account", value: invMe.holder, w: 112, at: invMe.bank ? 352 : 228 });
+    return c;
+  }
+  // US routing numbers carry a check digit, so a typo can be caught before a client sends money to the wrong place
+  function invRoutingOK(r) { var s = 0; if (!/^\d{9}$/.test(r) || +r === 0) return false; for (var i = 0; i < 9; i++) s += +r[i] * [3, 7, 1][i % 3]; return s % 10 === 0; }
   // One layout, used for both the preview and the PDF. Letter size, in points.
   function invLayout(v) {
     var L = 54, R = 558, INK = "#1b1a19", GR = "#7a746e", pages = [[]], pg = pages[0], y = 0, T = invTotals(v), cur = v.currency || "USD", no = invNo(v.num);
@@ -6876,24 +6885,24 @@ Script.complete();
     y += 4; if (rows.length) ln(318, R, y, 1.1, INK);
     y += 22; t(v.status === "paid" ? "Total paid" : "Amount due", 318, y, 13.5, true); t(invMoney(v.status === "paid" ? T.due + T.paid : T.due, cur), R, y, 13.5, true, INK, true); y = Math.max(y + 10, ny);
     // the How to pay panel, at the foot of the page
-    var cells = paidUp ? [] : invPayCells(invMe.pay);
+    var cells = paidUp ? [] : invPayCells(invMe.pay).concat(invBankCells());
     var G = 16, IN = 20, CW = (R - L - IN * 2 - G * 2) / 3, grid = [];
     cells.forEach(function (c) {   // short ones sit three across, long ones take a full line
-      var full = !c.label || invWidth(invTxt(c.value), 11.5, true) > CW, row = grid[grid.length - 1];
-      var cell = { label: c.label, lines: invWrap(c.value, full ? R - L - IN * 2 : CW, c.label ? 11.5 : 10.5, !!c.label) };
-      if (full || !row || row.full || row.cells.length === 3) { row = { full: full, cells: [] }; grid.push(row); }
+      var full = !c.w && (!c.label || invWidth(invTxt(c.value), 11.5, true) > CW), row = grid[grid.length - 1];
+      var cell = { label: c.label, lines: invWrap(c.value, full ? R - L - IN * 2 : c.w || CW, c.label ? 11.5 : 10.5, !!c.label), at: c.at };
+      if (full || c.at === 0 || !row || row.full || (!c.w && row.cells.length === 3)) { row = { full: full, cells: [] }; grid.push(row); }
       row.cells.push(cell);
     });
     grid.forEach(function (r) { r.h = Math.max.apply(null, r.cells.map(function (c) { return (c.label ? 14 : 0) + c.lines.length * 15; })); });
-    var gh = grid.reduce(function (m, r) { return m + r.h + 12; }, 0), bh = grid.length ? 48 + gh : 0;
+    var gh = grid.reduce(function (m, r) { return m + r.h + 12; }, 0), bh = grid.length ? 46 + gh : 0;   // 24 for the title above the box, 22 of padding
     if (bh) {
       var np = pages.length; room(bh + 28); y = pages.length > np ? 96 : Math.max(y + 28, 750 - bh);
-      pg.push({ k: "box", x: L, y: y, w: R - L, h: bh, r: 10, c: "#f5f2ee" });
-      t("How to pay", L + IN, y + 25, 12.5, true); t("Reference: " + no, R - IN, y + 25, 9.75, false, GR, true);
-      y += 48;
+      t("How to pay", L, y + 12, 12.5, true); t("Reference: " + no, R, y + 12, 9.75, false, GR, true);
+      pg.push({ k: "box", x: L, y: y + 24, w: R - L, h: bh - 24, r: 10, c: "#f5f2ee" });
+      y += 24 + 20;
       grid.forEach(function (r) {
         r.cells.forEach(function (c, i) {
-          var x = L + IN + i * (CW + G), yy = y + 5;
+          var x = L + IN + (c.at === undefined ? i * (CW + G) : c.at), yy = y + 5;
           if (c.label) { t(c.label, x, yy, 9, false, GR); yy += 15; }
           c.lines.forEach(function (l) { t(l, x, yy, c.label ? 11.5 : 10.5, !!c.label); yy += 15; });
         });
@@ -6935,7 +6944,7 @@ Script.complete();
         });
       });
       doc.save(invNo(v.num) + " " + (invTxt(v.client).replace(/[^\w &'-]+/g, "").trim().slice(0, 50) || "invoice") + ".pdf");
-      invSay(invMe.pay || !isFinOwner() || v.status === "paid" ? "" : "PDF downloaded. It doesn't say how to pay you yet: add that in Your details.");
+      invSay(invMe.pay || invBankCells().length || !isFinOwner() || v.status === "paid" ? "" : "PDF downloaded. It doesn't say how to pay you yet: add that in Your details.");
     }).catch(function () { invSay("Couldn't make the PDF. Check your connection and try again.", true); });
   }
   function invClean(v) {   // only the fields the database allows
@@ -7046,11 +7055,21 @@ Script.complete();
       '<label class="wide">Name<input name="name" maxlength="80" value="' + esc(invMe.name || "Chasyn") + '"></label><label class="wide">Billing email<input name="email" type="email" maxlength="120" value="' + esc(invMe.email) + '"></label>' +
       '<label class="wide">City or address<textarea class="inv-ta" name="place" maxlength="200">' + esc(invMe.place || "Denver, Colorado") + '</textarea></label>' +
       '<label class="wide">How to pay you<textarea class="inv-ta" name="pay" maxlength="600" placeholder="One per line, like&#10;Venmo: @yourname&#10;Zelle: you@email.com">' + esc(invMe.pay) + '</textarea></label></div>' +
+      '<div class="pay-form-h"><b>Bank transfer (optional)</b></div><div class="pay-grid">' +
+      '<label class="wide">Routing number<input name="routing" inputmode="numeric" autocomplete="off" maxlength="12" value="' + esc(invMe.routing) + '"></label><label class="wide">Account number<input name="account" inputmode="numeric" autocomplete="off" maxlength="24" value="' + esc(invMe.account) + '"></label>' +
+      '<label class="wide">Bank name<input name="bank" autocomplete="off" maxlength="80" value="' + esc(invMe.bank) + '"></label><label class="wide">Name on account<input name="holder" autocomplete="off" maxlength="80" value="' + esc(invMe.holder) + '"></label></div>' +
+      '<div class="fin-hint" style="margin:0">These show on every unpaid invoice, so anyone you send one to will see them. Leave them blank to turn bank transfer off.</div>' +
       '<div class="pay-form-f"><span class="pay-raw"></span><button type="submit" class="fin-go">Save</button></div>';
   });
   $("inv-me").addEventListener("submit", function (e) {
     e.preventDefault(); var f = this, d = { updatedAt: Date.now() };
-    ["name", "place", "email", "pay"].forEach(function (k) { d[k] = f.elements[k].value.trim(); });
+    ["name", "place", "email", "pay", "bank", "holder"].forEach(function (k) { d[k] = f.elements[k].value.trim(); });
+    ["routing", "account"].forEach(function (k) { d[k] = f.elements[k].value.replace(/[\s-]/g, ""); });
+    if (d.routing || d.account) {
+      if (!d.routing || !d.account) { invSay("Bank transfer needs both a routing number and an account number.", true); return; }
+      if (!invRoutingOK(d.routing)) { invSay("That routing number doesn't look right. It should be the 9 digits from your bank.", true); return; }
+      if (!/^\d{4,17}$/.test(d.account)) { invSay("That account number doesn't look right. It should be 4 to 17 digits.", true); return; }
+    }
     invMeRef().set(d).then(function () { f.hidden = true; $("inv-me-btn").setAttribute("aria-expanded", "false"); invSay("Your details are saved."); }, function () { invSay("Couldn't save your details. Try again in a moment.", true); });
   });
 

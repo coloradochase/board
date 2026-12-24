@@ -276,11 +276,15 @@ service cloud.firestore {
     match /finance/invoice {
       allow read: if isFinance();
       allow write: if isFinanceOwner()
-        && request.resource.data.keys().hasOnly(['name', 'place', 'email', 'pay', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['name', 'place', 'email', 'pay', 'bank', 'holder', 'routing', 'account', 'updatedAt'])
         && request.resource.data.get('name', '') is string && request.resource.data.get('name', '').size() <= 80
         && request.resource.data.get('place', '') is string && request.resource.data.get('place', '').size() <= 200
         && request.resource.data.get('email', '') is string && request.resource.data.get('email', '').size() <= 120
-        && request.resource.data.get('pay', '') is string && request.resource.data.get('pay', '').size() <= 600;
+        && request.resource.data.get('pay', '') is string && request.resource.data.get('pay', '').size() <= 600
+        && request.resource.data.get('bank', '') is string && request.resource.data.get('bank', '').size() <= 80
+        && request.resource.data.get('holder', '') is string && request.resource.data.get('holder', '').size() <= 80
+        && request.resource.data.get('routing', '') is string && request.resource.data.get('routing', '').matches('^([0-9]{9})?$')
+        && request.resource.data.get('account', '') is string && request.resource.data.get('account', '').matches('^([0-9]{4,17})?$');
     }
     match /invoices/{invId} {
       allow read, delete: if isFinance();
