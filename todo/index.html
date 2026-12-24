@@ -1137,7 +1137,15 @@ body:not([data-tab="finance"]) .fin { display: none; }
 .inv-msg a { color: var(--accent); font-weight: 600; white-space: nowrap; }
 .inv-b:disabled { opacity: .6; cursor: default; }
 .inv-msg.bad { color: var(--urgent); }
-.inv-list { background: var(--sheet); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.inv-list { background: var(--sheet); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; overflow: clip; }
+.inv-list .inv-slot { padding: 0 14px; } .inv-list .inv-slot .inv-ed { padding: 4px 0 18px; }
+.inv-slot .pay-form { animation: none; } .inv-slot.ghost { pointer-events: none; }
+.inv-row { cursor: pointer; transition: background .2s; } .inv-row:hover, .inv-row.open { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.inv-row .iv-chev { flex: none; width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .38s cubic-bezier(.3,1.5,.5,1); }
+.inv-row.open .iv-chev { transform: rotate(90deg); stroke: var(--accent); }
+.inv-row .iv-main em { font-style: normal; color: var(--accent); }
+.inv-form-msg { flex: 1 1 100%; font-size: 13px; line-height: 1.4; color: var(--urgent); } .inv-form-msg:empty { display: none; }
+@media (prefers-reduced-motion: reduce) { .inv-row, .inv-row .iv-chev { transition: none; } }
 .inv-row { display: flex; align-items: center; gap: 8px 12px; padding: 11px 12px 11px 16px; border-top: 1px solid var(--line); }
 .inv-row:first-child { border-top: 0; }
 .inv-row .iv-main { flex: 1; min-width: 0; text-align: left; font: 14px/1.4 var(--body); color: var(--ink); background: none; border: 0; padding: 0; cursor: pointer; overflow-wrap: anywhere; }
@@ -1808,7 +1816,7 @@ body.song-full-open { overflow: hidden; }
       <div class="fin-hint">Like: Invoice Sample Venue $2,500 for a 90 minute DJ set on Jan 16, due in 30 days. Or name a deal and which payment it is, and the details come from your Gmail. You can check and change everything before saving.</div>
       <div class="inv-msg" id="inv-msg" role="status" hidden></div>
       <div id="inv-mail"></div>
-      <div id="inv-draft"></div>
+      <div id="inv-draft" class="inv-slot"></div>
       <div class="inv-list" id="inv-list"></div>
     </section>
   </section>
@@ -6777,7 +6785,7 @@ Script.complete();
   });
 
   // ---------- Invoices (bottom of Finances): a plain note becomes an invoice, AI fills it in, the page does the math ----------
-  var invs = [], invMe = {}, invMeOn = false, invNoPay = "", invUnsubs = [], invDraft = null, invId = null, invLogo = "", invBusy = false;
+  var invs = [], invMe = {}, invMeOn = false, invNoPay = "", invUnsubs = [], invDraft = null, invId = null, invBase = "", invKept = {}, invLogo = "", invBusy = false;
   function invRef() { return col.firestore.collection("invoices"); }
   function invMeRef() { return col.firestore.collection("finance").doc("invoice"); }
   function startInv() {
@@ -6792,8 +6800,7 @@ Script.complete();
   }
   function stopInv() {
     invUnsubs.forEach(function (u) { try { u(); } catch (e) {} });
-    invUnsubs = []; invs = []; invMe = {}; invMeOn = false; invDraft = null; invId = null;
-    $("inv-draft").innerHTML = ""; $("inv-list").innerHTML = ""; $("inv-me").hidden = true; $("inv-me").innerHTML = ""; $("inv-text").value = ""; invSay("");
+    invUnsubs = []; invs = []; invMe = {}; invMeOn = false; invKept = {}; closeInv(true); $("inv-list").innerHTML = ""; $("inv-me").hidden = true; $("inv-me").innerHTML = ""; $("inv-text").value = ""; invSay("");
   }
   function invMissing() { return (invMe.place ? [] : ["address"]).concat(invMe.pay || invBankCells().length ? [] : ["bank info"]); }
   function paintMe() {
@@ -7095,9 +7102,15 @@ Script.complete();
       '<div class="pf-items"><div class="pf-items-h"><span>What it\'s for</span><span>Qty and rate</span></div><div class="pf-items" id="inv-items"></div><button type="button" class="pf-add-item" data-inv="add">+ Add a line</button></div>' +
       '<div class="pay-grid">' + f("Discount", "discount", "number", false, num) + f("Tax %", "taxRate", "number", false, num) + f("Already paid", "paid", "number", false, num) + f("Currency", "currency", "text", false, ' maxlength="3"') +
       '<label class="wide">Note to client<textarea class="inv-ta" data-k="note" maxlength="600">' + esc(invDraft.note) + '</textarea></label>' + f("Late fee", "late", "text", true, ' maxlength="200" placeholder="Leave blank for none"') + '</div>' +
-      '<div class="pay-form-f"><button type="button" class="pf-cancel" data-inv="cancel">Cancel</button><button type="button" class="inv-b" data-inv="pdf">Save and download PDF</button><button type="submit" class="fin-go">Save</button></div>' +
+      '<div class="pay-form-f"><span class="inv-form-msg" id="inv-form-msg" role="alert"></span><button type="button" class="pf-cancel" data-inv="cancel">Cancel</button><button type="button" class="inv-b" data-inv="pdf">Save and download PDF</button><button type="submit" class="fin-go">Save</button></div>' +
       '</form><div class="inv-pages" id="inv-pages"></div></div>';
-    paintItems(); paintInv();
+    paintItems(); paintInv(); invBase = invSame(id ? (invs.filter(function (x) { return x.id === id; })[0] || v) : v);
+    var box = $("inv-draft"), row = id && invRow(id);
+    if (row) {
+      Array.prototype.forEach.call(document.querySelectorAll(".inv-slot.ghost"), function (g) { if (g.dataset.row === id) g.remove(); });
+      box.dataset.row = id; row.after(box); markRow(row, true);
+    }
+    invFold(box, true); if (row) invFollow(row);
   }
   function paintItems() {
     $("inv-items").innerHTML = invDraft.items.map(function (i, n) {
@@ -7114,17 +7127,66 @@ Script.complete();
       (/^https:\/\/mail\.google\.com\//.test(m.link || "") ? '<a href="' + esc(m.link) + '" target="_blank" rel="noopener">Open email</a>' : "") + '</div>';
   }
   function paintInv() { if (invDraft && $("inv-pages")) $("inv-pages").innerHTML = invSvg(invDraft); }
-  function closeInv() { invDraft = null; invId = null; $("inv-draft").innerHTML = ""; $("inv-mail").innerHTML = ""; }
+  function invRow(id) { return Array.prototype.filter.call($("inv-list").querySelectorAll(".inv-row"), function (r) { return r.dataset.id === id; })[0]; }
+  function markRow(row, open) { row.classList.toggle("open", open); row.querySelector(".iv-main").setAttribute("aria-expanded", String(open)); }
+  function invSame(v) {   // what the form can change, to tell if there are unsaved edits
+    var c = invClean(v); ["status", "w9", "createdAt", "updatedAt"].forEach(function (k) { delete c[k]; });
+    c.items = c.items.filter(function (i) { return i.desc || i.detail || i.rate; }); return JSON.stringify(c);
+  }
+  function invFold(el, open, then) {   // slides out from under the title card, or back up into it
+    if (calm() || !el.animate) { if (then) then(); return; }
+    var h = el.offsetHeight, inner = el.firstElementChild; el.style.overflow = "hidden";
+    var shut = { height: "0px", opacity: 0 }, full = { height: h + "px", opacity: 1 };
+    var a = el.animate(open ? [shut, full] : [full, shut], { duration: open ? 440 : 340, easing: open ? "cubic-bezier(.22,1.12,.36,1)" : "cubic-bezier(.5,0,.2,1)", fill: open ? "none" : "forwards" });
+    if (inner) inner.animate(open ? [{ transform: "translateY(-34px) scale(.985)" }, { transform: "none" }] : [{ transform: "none" }, { transform: "translateY(-46px) scale(.96)" }], { duration: open ? 480 : 340, easing: open ? "cubic-bezier(.3,1.35,.5,1)" : "cubic-bezier(.5,0,.2,1)" });
+    a.onfinish = a.oncancel = function () { el.style.overflow = ""; if (then) then(); };
+  }
+  function invFollow(row) {   // bring the title card near the top while its invoice opens
+    var id = row.dataset.id, top = row.getBoundingClientRect().top; if (top >= 50 && top < innerHeight * .3) return;
+    if (calm()) { scrollBy(0, top - 70); return; }
+    var t0 = performance.now(), stop = false, quit = function () { stop = true; };
+    addEventListener("wheel", quit, { once: true, passive: true }); addEventListener("touchstart", quit, { once: true, passive: true });
+    (function step(t) {
+      var k = Math.min(1, Math.max(0, (t - t0) / 460)), r = invRow(id); if (stop || !r) return;
+      // measured every frame, because another invoice may be folding up above it
+      scrollBy({ top: r.getBoundingClientRect().top - (70 + (top - 70) * Math.pow(1 - k, 3)), behavior: "instant" });
+      if (k < 1) requestAnimationFrame(step); else { removeEventListener("wheel", quit); removeEventListener("touchstart", quit); }
+    })(t0);
+  }
+  function closeInv(now) {
+    var box = $("inv-draft"), row = invId && invRow(invId);
+    if (invDraft && !now && !calm()) {   // a copy plays the closing, so the real form is free right away
+      var g = box.cloneNode(true), a = box.querySelectorAll("input,textarea"), b = g.querySelectorAll("input,textarea");
+      Array.prototype.forEach.call(a, function (x, i) { b[i].value = x.value; });
+      g.removeAttribute("id"); Array.prototype.forEach.call(g.querySelectorAll("[id]"), function (x) { x.removeAttribute("id"); });
+      g.classList.add("ghost"); g.setAttribute("aria-hidden", "true"); g.inert = true; box.after(g);
+      invFold(g, false, function () {
+        var r = g.dataset.row && invRow(g.dataset.row); g.remove();
+        if (r) r.animate([{ transform: "scale(1)" }, { transform: "scale(.988)" }, { transform: "scale(1)" }], { duration: 220, easing: "ease-out" });
+      });
+    }
+    invDraft = null; invId = null; invBase = ""; box.innerHTML = ""; $("inv-mail").innerHTML = ""; delete box.dataset.row; $("inv-list").before(box);
+    if (row) { markRow(row, false); if (!now && row.getBoundingClientRect().top < 50) invFollow(row); }
+  }
+  function toggleInv(v, id) {   // the title card: open, or fold back up. Edits that aren't saved yet are kept.
+    if (invDraft && !invId) { invSay("Save or cancel the new invoice first.", true); $("inv-msg").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    var was = invId;
+    if (was) { if (invSame(invDraft) !== invBase) invKept[was] = invDraft; else delete invKept[was]; closeInv(); paintKept(was); }
+    if (was !== id) { invSay(""); openInv(invKept[id] || v, id); paintKept(id); }
+  }
+  function paintKept(id) { var r = invRow(id), m = r && r.querySelector("em"); if (m) m.textContent = invKept[id] && invId !== id ? ", unsaved changes" : ""; }
   function saveInv(pdf) {
-    var v = invClean(invDraft);
+    var no = function (t) { var m = $("inv-form-msg"); if (invId && m) m.textContent = t; else invSay(t, true); };
+    var v = invClean(invDraft), cur = invId && invs.filter(function (x) { return x.id === invId; })[0];
+    if (cur) { v.status = cur.status; v.w9 = cur.w9 === true; }   // these change on the title card, maybe while the form is open
     v.items = v.items.filter(function (i) { return i.desc || i.detail || i.rate; });
-    if (!v.num) { invSay("Add an invoice number first, like 25.", true); return; }
-    if (invs.some(function (x) { return x.num === v.num && x.id !== invId; })) { invSay(invNo(v.num) + " is already used. The next free number is " + invNext() + ".", true); return; }
-    if (!v.client) { invSay("Add who the invoice is for first.", true); return; }
-    if (!v.items.length) { invSay("Add at least one line first.", true); return; }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(v.issued)) { invSay("Pick an issued date first.", true); return; }
-    if (!/^[A-Z]{3}$/.test(v.currency)) { invSay("Currency should be a 3-letter code, like USD.", true); return; }
-    if (invTotals(v).due < 0) { invSay("Already paid is more than the total. Check the amounts.", true); return; }
+    if (!v.num) { no("Add an invoice number first, like 25."); return; }
+    if (invs.some(function (x) { return x.num === v.num && x.id !== invId; })) { no(invNo(v.num) + " is already used. The next free number is " + invNext() + "."); return; }
+    if (!v.client) { no("Add who the invoice is for first."); return; }
+    if (!v.items.length) { no("Add at least one line first."); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v.issued)) { no("Pick an issued date first."); return; }
+    if (!/^[A-Z]{3}$/.test(v.currency)) { no("Currency should be a 3-letter code, like USD."); return; }
+    if (invTotals(v).due < 0) { no("Already paid is more than the total. Check the amounts."); return; }
     invSay("");
     var old = invId && invs.filter(function (x) { return x.id === invId; })[0], ref = invId ? invRef().doc(invId) : invRef().doc();
     var go = [{ ref: ref, set: v }], back = [old ? { ref: ref, set: finData(old) } : { ref: ref, del: true }], card = old && invCard(invId), pr = paysRef().doc("inv_" + ref.id), twin = !old && invTwin(v);
@@ -7138,29 +7200,42 @@ Script.complete();
       finFresh = "inv_" + ref.id;
     }
     finDo((old ? "edit " : "add ") + invNo(v.num), go, back);
+    if (invId) delete invKept[invId];
     closeInv(); invSay(old ? "" : twin ? invNo(v.num) + " is saved. It replaced the matching " + money(twin.amount, twin.currency) + " from " + (twin.who || "someone") + " in Incoming, so it isn't counted twice." : invNo(v.num) + " is saved and added to Incoming.");
     if (pdf) invPdf(v);
   }
   function renderInvs() {
     var today = ymd(new Date()), list = invs.slice().sort(function (a, b) { return (b.num || 0) - (a.num || 0); });
+    // the open invoice sits inside the list: lift it out, redraw the cards, put it back where it was
+    var slots = Array.prototype.slice.call($("inv-list").querySelectorAll(".inv-slot")), at = document.activeElement, sel = null;
+    if (at && at.closest && at.closest(".inv-slot")) { try { sel = [at.selectionStart, at.selectionEnd]; } catch (e) {} } else at = null;
+    slots.forEach(function (x) { x.remove(); });
     $("inv-list").hidden = !list.length;
     $("inv-list").innerHTML = list.map(function (v) {
       var T = invTotals(v), paid = v.status === "paid", late = !paid && v.due && v.due < today;
-      return '<div class="inv-row" data-id="' + esc(v.id) + '"><button type="button" class="iv-main" data-inv="open"><b>' + esc(v.client) + '</b><small' + (late ? ' class="late"' : "") + '>' + invNo(v.num) + ", " + (paid ? "issued " + invDate(v.issued) : (late ? "was due " : "due ") + (v.due ? invDate(v.due) : "on receipt")) + '</small></button>' +
+      return '<div class="inv-row" data-id="' + esc(v.id) + '"><svg class="iv-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg><button type="button" class="iv-main" data-inv="open" aria-expanded="false"><b>' + esc(v.client) + '</b><small' + (late ? ' class="late"' : "") + '>' + invNo(v.num) + ", " + (paid ? "issued " + invDate(v.issued) : (late ? "was due " : "due ") + (v.due ? invDate(v.due) : "on receipt")) + '<em>' + (invKept[v.id] && invId !== v.id ? ", unsaved changes" : "") + '</em></small></button>' +
         '<span class="iv-amt">' + invMoney(paid ? T.due + T.paid : T.due, v.currency) + '</span><button type="button" class="inv-b' + (paid ? " is-paid" : "") + '" data-inv="status" aria-pressed="' + paid + '">' + (paid ? "Paid" : "Mark paid") + '</button>' +
         '<button type="button" class="inv-b" data-inv="dl">PDF</button>' + (isFinOwner() && !paid ? '<button type="button" class="inv-b" data-inv="gmail">Push to Gmail</button><label class="inv-w9c"><input type="checkbox"' + (v.w9 ? " checked" : "") + '>Attach W-9</label>' : "") + '<button type="button" class="inv-b" data-inv="del">Delete</button></div>';
     }).join("");
+    slots.forEach(function (x) {
+      var r = invRow(x.dataset.row);
+      if (r) { r.after(x); if (x.id) markRow(r, true); }
+      else if (x.id) { $("inv-list").before(x); closeInv(true); invSay("That invoice was deleted.", true); }
+    });
+    if (at && at.isConnected) { at.focus({ preventScroll: true }); try { if (sel && sel[0] !== null) at.setSelectionRange(sel[0], sel[1]); } catch (e) {} }
   }
   $("inv-list").addEventListener("click", function (e) {
-    var b = e.target.closest("[data-inv]"); if (!b) return;
+    var b = e.target.closest("[data-inv]");
+    if (!b && !e.target.closest("label")) b = e.target.closest(".inv-row") && e.target.closest(".inv-row").querySelector(".iv-main");   // anywhere on the title card
+    if (!b || !b.closest(".inv-row")) return;
     var id = b.closest(".inv-row").dataset.id, v = invs.filter(function (x) { return x.id === id; })[0]; if (!v) return;
-    if (b.dataset.inv === "open") { invSay(""); openInv(v, id); $("inv").scrollIntoView({ behavior: "smooth", block: "start" }); }
+    if (b.dataset.inv === "open") toggleInv(v, id);
     if (b.dataset.inv === "dl") invPdf(v);
     if (b.dataset.inv === "gmail") invGmail(v, b);
     if (b.dataset.inv === "status") { var so = invStatusOps(v, v.status !== "paid"); finDo((v.status === "paid" ? "reopen " : "mark paid ") + invNo(v.num), so.go, so.back); }
     if (b.dataset.inv === "del") {
       if (!b.classList.contains("sure")) { b.classList.add("sure"); b.textContent = "Sure?"; setTimeout(function () { if (b.isConnected) { b.classList.remove("sure"); b.textContent = "Delete"; } }, 3000); return; }
-      if (invId === id) closeInv();
+      if (invId === id) closeInv(true); delete invKept[id];
       var dg = [{ ref: invRef().doc(id), del: true }], db = [{ ref: invRef().doc(id), set: finData(v) }], dc = invCard(id);
       if (dc && dc.status === "pending") { dg.push({ ref: paysRef().doc(dc.id), del: true }); db.push({ ref: paysRef().doc(dc.id), set: finData(dc) }); }   // money that already came in stays on record
       finDo("delete " + invNo(v.num), dg, db);
@@ -7175,7 +7250,7 @@ Script.complete();
   });
   $("inv-draft").addEventListener("click", function (e) {
     var b = e.target.closest("[data-inv]"); if (!b || !invDraft) return;
-    if (b.dataset.inv === "cancel") { closeInv(); invSay(""); }
+    if (b.dataset.inv === "cancel") { var ci = invId; if (ci) delete invKept[ci]; closeInv(); if (ci) paintKept(ci); invSay(""); }
     if (b.dataset.inv === "pdf") saveInv(true);
     if (b.dataset.inv === "add" && invDraft.items.length < 40) { invDraft.items.push({ desc: "", detail: "", qty: 1, rate: 0 }); paintItems(); paintInv(); $("inv-items").lastChild.querySelector("input").focus(); }
     if (b.dataset.inv === "rm") { invDraft.items.splice(+b.closest(".inv-item").dataset.n, 1); paintItems(); paintInv(); }
